@@ -1,0 +1,3313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yantrayug Warehouse Ops</title>
+<style>
+/* ── Design system ── */
+:root {
+  --bg:      #0D0D0D;
+  --surface: #161616;
+  --card:    #1E1E1E;
+  --border:  #2A2A2A;
+  --y:       #F5C800;
+  --y2:      #856400;
+  --txt:     #F0EEE8;
+  --muted:   #888880;
+  --green:   #22C55E;
+  --red:     #EF4444;
+  --blue:    #3B82F6;
+  --orange:  #F97316;
+  --font:    'IBM Plex Mono', monospace;
+  --sans:    'IBM Plex Sans', sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--txt);
+  font-family:var(--sans);font-size:13px}
+body{overflow:hidden}
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+
+/* ── Layout ── */
+#app{
+  display:grid;
+  grid-template-rows:48px 1fr;
+  height:100vh;
+  overflow:hidden;
+}
+
+/* ── Topbar ── */
+#topbar{
+  display:flex;align-items:center;gap:0;
+  background:var(--surface);border-bottom:1px solid var(--border);
+  padding:0 16px;z-index:100;
+}
+.logo{
+  font-family:var(--font);font-size:13px;font-weight:600;
+  color:var(--y);letter-spacing:0.08em;margin-right:24px;
+  white-space:nowrap;
+}
+.tabs{display:flex;height:100%}
+.tab{
+  display:flex;align-items:center;gap:7px;padding:0 16px;
+  font-size:12px;font-weight:500;color:var(--muted);
+  background:none;border:none;border-bottom:2px solid transparent;
+  cursor:pointer;transition:color .12s,border-color .12s;
+  white-space:nowrap;font-family:var(--sans);letter-spacing:0.02em;
+}
+.tab:hover{color:var(--txt)}
+.tab.on{color:var(--y);border-color:var(--y)}
+.tab svg{opacity:.5}.tab.on svg{opacity:1}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.live-dot{
+  width:7px;height:7px;border-radius:50%;background:var(--green);
+  animation:pulse 2s ease-in-out infinite;flex-shrink:0;
+}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}
+  50%{opacity:.5;transform:scale(.75)}}
+.live-label{font-size:11px;color:var(--muted);font-family:var(--font)}
+#conn-status{font-size:11px;font-family:var(--font)}
+.logout-btn{
+  background:none;border:1px solid var(--border);border-radius:4px;
+  color:var(--muted);font-size:11px;padding:4px 10px;cursor:pointer;
+  font-family:var(--font);transition:color .12s,border-color .12s;
+}
+.logout-btn:hover{color:var(--txt);border-color:var(--muted)}
+
+/* ── Panels ── */
+.panel{display:none;}
+.panel.on{
+  display:flex;
+  flex-direction:column;
+  height:calc(100vh - 48px);
+  overflow-y:auto;
+}
+.panel-inner{
+  padding:20px;
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+}
+
+/* ── LOGIN ── */
+#p-login{
+  align-items:center;justify-content:center;
+  flex-direction:column;gap:0;
+  top:0!important;  /* login covers full viewport including topbar */
+  z-index:200!important;
+}
+#login-box{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:8px;padding:32px;width:360px;
+}
+.login-logo{
+  font-family:var(--font);font-size:18px;font-weight:700;
+  color:var(--y);margin-bottom:4px;
+}
+.login-sub{font-size:12px;color:var(--muted);margin-bottom:24px}
+.lbl{font-size:11px;color:var(--muted);margin-bottom:5px;
+  font-family:var(--font);letter-spacing:0.05em}
+.inp{
+  width:100%;background:var(--bg);border:1px solid var(--border);
+  border-radius:4px;color:var(--txt);font-family:var(--font);
+  font-size:13px;padding:9px 12px;outline:none;
+  transition:border-color .12s;
+}
+.inp:focus{border-color:var(--y)}
+.inp-grp{margin-bottom:14px}
+.login-btn{
+  width:100%;background:var(--y);border:none;border-radius:4px;
+  color:#000;font-family:var(--font);font-size:13px;font-weight:700;
+  padding:10px;cursor:pointer;margin-top:6px;
+  transition:opacity .12s;
+}
+.login-btn:hover{opacity:.88}
+#login-err{color:var(--red);font-size:12px;margin-top:8px;
+  font-family:var(--font);display:none}
+
+/* ── Shared panel layout ── */
+.panel-hdr{
+  display:flex;align-items:center;gap:12px;
+  flex-shrink:0;padding:12px 20px;
+  border-bottom:1px solid var(--border);background:var(--surface);
+}
+.panel-title{
+  font-family:var(--font);font-size:13px;font-weight:600;
+  color:var(--y);letter-spacing:0.05em;
+}
+.panel-sub{font-size:11px;color:var(--muted);margin-left:auto;
+  font-family:var(--font)}
+
+/* ── Cards ── */
+.card{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:6px;overflow:hidden;
+}
+.card-hdr{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:12px 16px;border-bottom:1px solid var(--border);
+}
+.card-title{font-family:var(--font);font-size:11px;font-weight:600;
+  color:var(--muted);letter-spacing:0.08em;text-transform:uppercase}
+.card-body{padding:16px}
+
+/* ── Stats row ── */
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.stat-card{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:6px;padding:14px 16px;
+}
+.stat-val{
+  font-family:var(--font);font-size:26px;font-weight:700;
+  color:var(--txt);letter-spacing:-0.02em;margin-bottom:2px;
+}
+.stat-lbl{font-size:11px;color:var(--muted)}
+.stat-accent{color:var(--y)}
+
+/* ── Search ── */
+.search-row{display:flex;gap:8px;align-items:center}
+.search-inp{
+  flex:1;background:var(--card);border:1px solid var(--border);
+  border-radius:4px;color:var(--txt);font-family:var(--font);
+  font-size:13px;padding:8px 12px;outline:none;
+  transition:border-color .12s;
+}
+.search-inp:focus{border-color:var(--y)}
+.search-inp::placeholder{color:var(--muted)}
+.btn{
+  background:var(--y);border:none;border-radius:4px;
+  color:#000;font-family:var(--font);font-size:12px;font-weight:700;
+  padding:8px 14px;cursor:pointer;white-space:nowrap;
+  transition:opacity .12s;
+}
+.btn:hover{opacity:.88}
+.btn-ghost{
+  background:none;border:1px solid var(--border);color:var(--muted);
+}
+.btn-ghost:hover{border-color:var(--y);color:var(--y)}
+
+/* ── Table ── */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+thead th{
+  padding:8px 12px;text-align:left;
+  font-family:var(--font);font-size:10px;font-weight:600;
+  color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;
+  border-bottom:1px solid var(--border);white-space:nowrap;
+  background:var(--surface);position:sticky;top:0;z-index:5;
+}
+tbody tr{border-bottom:1px solid rgba(42,42,42,.6);
+  transition:background .08s}
+tbody tr:hover{background:rgba(245,200,0,.04)}
+tbody tr:last-child{border-bottom:none}
+td{padding:9px 12px;vertical-align:middle}
+
+/* ── Badges ── */
+.badge{
+  display:inline-flex;align-items:center;gap:4px;
+  font-family:var(--font);font-size:10px;font-weight:600;
+  padding:2px 7px;border-radius:3px;white-space:nowrap;
+  letter-spacing:0.04em;
+}
+.badge-y   {background:rgba(245,200,0,.15);color:var(--y)}
+.badge-g   {background:rgba(34,197,94,.12);color:var(--green)}
+.badge-r   {background:rgba(239,68,68,.12);color:var(--red)}
+.badge-b   {background:rgba(59,130,246,.12);color:var(--blue)}
+.badge-o   {background:rgba(249,115,22,.12);color:var(--orange)}
+.badge-muted{background:rgba(136,136,128,.12);color:var(--muted)}
+
+/* ── Bin chip ── */
+.bin-chip{
+  font-family:var(--font);font-size:11px;font-weight:700;
+  color:var(--y);background:rgba(245,200,0,.08);
+  border:1px solid rgba(245,200,0,.2);border-radius:3px;
+  padding:2px 8px;letter-spacing:0.04em;
+}
+
+/* ── Mono text ── */
+.mono{font-family:var(--font);font-size:11px;color:var(--muted)}
+.mono-y{font-family:var(--font);font-size:11px;color:var(--y)}
+
+/* ── LIVE OPS — worker cards ── */
+.workers-grid{
+  display:grid;gap:10px;
+  grid-template-columns:repeat(auto-fill,minmax(220px,1fr));
+}
+.worker-card{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:6px;padding:14px;position:relative;overflow:hidden;
+}
+.worker-card.active{border-color:rgba(34,197,94,.3)}
+.worker-card.idle{border-color:rgba(249,115,22,.2)}
+.worker-card::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+}
+.worker-card.active::before{background:var(--green)}
+.worker-card.idle::before{background:var(--orange)}
+.worker-name{font-size:13px;font-weight:600;color:var(--txt);
+  margin-bottom:2px}
+.worker-action{font-size:11px;color:var(--muted);margin-bottom:8px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.worker-meta{display:flex;justify-content:space-between;
+  align-items:center}
+.worker-time{font-family:var(--font);font-size:11px;
+  color:var(--muted)}
+.worker-count{font-family:var(--font);font-size:18px;
+  font-weight:700;color:var(--y)}
+.worker-count-lbl{font-size:9px;color:var(--muted);
+  text-align:right;line-height:1.2}
+
+/* ── Timeline bar ── */
+.timeline{height:4px;background:var(--border);border-radius:2px;
+  margin-top:10px;overflow:hidden}
+.timeline-fill{height:100%;border-radius:2px;
+  background:var(--green);transition:width .5s}
+.worker-card.idle .timeline-fill{background:var(--orange)}
+
+/* ── GRN status row ── */
+.grn-progress{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:2px;
+  margin-top:6px;
+}
+.grn-seg{height:3px;border-radius:1px}
+
+/* ── Empty state ── */
+.empty{
+  display:flex;flex-direction:column;align-items:center;
+  justify-content:center;padding:48px;gap:10px;
+  color:var(--muted);text-align:center;
+}
+.empty-icon{font-size:28px;opacity:.3}
+.empty-txt{font-size:13px;font-weight:500}
+.empty-sub{font-size:11px;opacity:.7}
+
+/* ── Spinner ── */
+.spin{
+  width:18px;height:18px;border:2px solid var(--border);
+  border-top-color:var(--y);border-radius:50%;
+  animation:spin .7s linear infinite;display:inline-block;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── Toast ── */
+#toast{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+  background:rgba(22,22,22,.95);border:1px solid var(--border);
+  color:var(--txt);font-family:var(--font);font-size:12px;
+  padding:8px 18px;border-radius:4px;opacity:0;
+  transition:opacity .25s;pointer-events:none;white-space:nowrap;
+  z-index:9999;
+}
+#toast.on{opacity:1}
+
+/* ── Responsive ── */
+@media(max-width:700px){
+  .stats-row{grid-template-columns:1fr 1fr}
+  .tab span{display:none}
+}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+<div id="app">
+
+<!-- TOPBAR -->
+<div id="topbar">
+  <div class="logo">⬡ YANTRAYUG OPS</div>
+  <div class="tabs" id="main-tabs">
+    <button class="tab" onclick="go('live')" id="t-live">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/>
+      </svg>
+      <span>Live Ops</span>
+    </button>
+    <button class="tab" onclick="go('locate')" id="t-locate">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="2">
+        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/>
+        <circle cx="12" cy="10" r="3"/>
+      </svg>
+      <span>Part Locator</span>
+    </button>
+    <button class="tab" onclick="go('grn')" id="t-grn">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="2">
+        <path d="M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h11a2 2 0 012 2v3"/>
+        <rect x="9" y="11" width="14" height="10" rx="1"/>
+        <path d="M13 15h6M13 19h3"/>
+      </svg>
+      <span>GRN</span>
+    </button>
+    <button class="tab" onclick="go('pick')" id="t-pick">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="2">
+        <path d="M5 12h14M12 5l7 7-7 7"/>
+      </svg>
+      <span>Pick Lists</span>
+    </button>
+    <button class="tab" onclick="go('audit')" id="t-audit">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="2">
+        <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/>
+        <polyline points="9 11 12 14 16 10"/><rect x="9" y="3" width="6" height="4" rx="1"/>
+      </svg>
+      <span>Audit</span>
+    </button>
+    <button class="tab" onclick="go('new-delivery')" id="t-new-delivery"
+      style="color:var(--y);border-color:transparent">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="2">
+        <path d="M12 5v14M5 12h14"/>
+      </svg>
+      <span>New Delivery</span>
+    </button>
+  </div>
+  <div class="top-right">
+    <div class="live-dot" id="live-dot" style="display:none"></div>
+    <div class="live-label" id="live-label" style="display:none">LIVE</div>
+    <div id="conn-status" style="color:var(--muted)">—</div>
+    <button class="logout-btn" onclick="logout()">sign out</button>
+  </div>
+</div>
+
+<!-- LOGIN PANEL -->
+<div class="panel on" id="p-login" style="display:flex">
+  <div id="login-box">
+    <div class="login-logo">⬡ YANTRAYUG OPS</div>
+    <div class="login-sub">Warehouse Operations Dashboard</div>
+    <div class="inp-grp">
+      <div class="lbl">EMAIL</div>
+      <input class="inp" id="l-email" type="email"
+        placeholder="you@yantrayug.com" autocomplete="email">
+    </div>
+    <div class="inp-grp">
+      <div class="lbl">PASSWORD</div>
+      <input class="inp" id="l-pass" type="password"
+        placeholder="••••••••" autocomplete="current-password">
+    </div>
+    <button class="login-btn" id="login-btn" onclick="doLogin()">
+      SIGN IN
+    </button>
+    <div id="login-err"></div>
+  </div>
+</div>
+
+<!-- LIVE OPS PANEL -->
+<div class="panel" id="p-live">
+  <div class="panel-hdr">
+    <div class="panel-title">LIVE OPS</div>
+    <div class="panel-sub" id="live-updated">—</div>
+    <button class="btn btn-ghost" style="margin-left:12px"
+      onclick="refreshLive()">↺ Refresh</button>
+  </div>
+  <div class="panel-inner">
+    <!-- Stats -->
+    <div class="stats-row" id="live-stats">
+      <div class="stat-card">
+        <div class="stat-val stat-accent" id="ls-active">—</div>
+        <div class="stat-lbl">Workers active now</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="ls-scans-today">—</div>
+        <div class="stat-lbl">Scans today</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="ls-bins-today">—</div>
+        <div class="stat-lbl">Bins counted today</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="ls-grn-open">—</div>
+        <div class="stat-lbl">Open GRNs</div>
+      </div>
+    </div>
+
+    <!-- Worker cards -->
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">WORKER ACTIVITY</div>
+        <div class="mono" id="worker-ts">—</div>
+      </div>
+      <div class="card-body">
+        <div class="workers-grid" id="workers-grid">
+          <div class="empty">
+            <div class="spin"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Devices (Honeywell scanners) -->
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">LIVE DEVICES</div>
+        <div class="mono" id="devices-ts">auto-refresh 10s</div>
+      </div>
+      <div class="card-body" id="devices-grid" style="display:grid;
+        grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">
+        <div class="empty"><div class="spin"></div></div>
+      </div>
+    </div>
+
+    <!-- Recent scans feed -->
+    <div class="card" style="flex:1">
+      <div class="card-hdr">
+        <div class="card-title">RECENT ACTIVITY FEED</div>
+        <div class="mono">last 50 events</div>
+      </div>
+      <div style="overflow-y:auto;max-height:320px">
+        <table>
+          <thead><tr>
+            <th>Time</th><th>Worker</th><th>Action</th>
+            <th>Part</th><th>Bin</th><th>Qty</th>
+          </tr></thead>
+          <tbody id="feed-body">
+            <tr><td colspan="6" style="text-align:center;
+              padding:32px;color:var(--muted)">
+              <span class="spin"></span>
+            </td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PART LOCATOR PANEL -->
+<div class="panel" id="p-locate">
+  <div class="panel-hdr">
+    <div class="panel-title">PART LOCATOR</div>
+    <div class="panel-sub">Find any part's bin location</div>
+  </div>
+  <div class="panel-inner">
+    <div class="card">
+      <div class="card-body">
+        <div class="search-row">
+          <input class="search-inp" id="loc-input"
+            placeholder="Part number or name — e.g. 14670ACK000S or brake shoe"
+            onkeydown="if(event.key==='Enter')locatePart()">
+          <button class="btn" onclick="locatePart()">LOCATE</button>
+        </div>
+      </div>
+    </div>
+    <div class="card" id="loc-results" style="display:none">
+      <div class="card-hdr">
+        <div class="card-title" id="loc-result-title">RESULTS</div>
+        <div class="mono" id="loc-stock-badge">—</div>
+      </div>
+      <div class="card-body" id="loc-result-body"></div>
+    </div>
+
+    <!-- Recent lookups -->
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">QUICK LOOKUP — TOP PARTS</div>
+      </div>
+      <div style="overflow-y:auto;max-height:380px">
+        <table>
+          <thead><tr>
+            <th>Part No</th><th>Name</th><th>Bin</th>
+            <th style="text-align:right">Stock</th>
+            <th style="text-align:right">MRP</th>
+          </tr></thead>
+          <tbody id="loc-browse-body">
+            <tr><td colspan="5" style="text-align:center;
+              padding:24px;color:var(--muted)">
+              <span class="spin"></span>
+            </td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- STOCK COUNT PANEL -->
+<!-- GRN PANEL -->
+<div class="panel" id="p-grn">
+  <div class="panel-hdr">
+    <div class="panel-title">GRN — GOODS RECEIPT</div>
+    <div class="panel-sub" id="grn-sub">—</div>
+    <button class="btn btn-ghost" style="margin-left:12px"
+      onclick="refreshGrn()">↺ Refresh</button>
+    <button class="btn" style="margin-left:8px"
+      onclick="go('new-delivery')">+ New Delivery</button>
+  </div>
+  <div class="panel-inner">
+
+    <!-- Stats -->
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-val stat-accent" id="gs-open">—</div>
+        <div class="stat-lbl">Open deliveries</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="gs-closed">—</div>
+        <div class="stat-lbl">Closed this month</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="gs-lines">—</div>
+        <div class="stat-lbl">Lines pending</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="gs-disc">—</div>
+        <div class="stat-lbl">Discrepancies</div>
+      </div>
+    </div>
+
+    <!-- Quick create GRN -->
+    <div class="card" id="grn-quick-card">
+      <div class="card-hdr" style="cursor:pointer" onclick="grn_toggleCreate()">
+        <div class="card-title">CREATE NEW GRN</div>
+        <div class="mono" id="grn-quick-toggle">▶ Expand</div>
+      </div>
+      <div id="grn-quick-form" style="display:none;padding:16px">
+        <div class="field-row">
+          <div class="field">
+            <label>Invoice / Challan Number *</label>
+            <input class="inp" id="gq-invoice" placeholder="e.g. INV-2026-00123"
+              style="text-transform:uppercase">
+          </div>
+          <div class="field">
+            <label>Invoice Date</label>
+            <input class="inp" id="gq-date" type="date">
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Supplier</label>
+            <input class="inp" id="gq-supplier" value="Hero MotoCorp">
+          </div>
+          <div class="field">
+            <label>Notes (optional)</label>
+            <input class="inp" id="gq-notes" placeholder="e.g. 2 boxes damaged">
+          </div>
+        </div>
+        <!-- File upload -->
+        <div class="dz" id="gq-dz" style="margin-bottom:12px"
+          ondragover="event.preventDefault();this.classList.add('ov')"
+          ondragleave="this.classList.remove('ov')"
+          ondrop="event.preventDefault();this.classList.remove('ov');gq_onFile(event.dataTransfer.files[0])">
+          <input type="file" accept=".xlsx,.xls,.csv,.pdf"
+            onchange="gq_onFile(this.files[0])">
+          <div class="dz-icon" id="gq-dz-icon">📄</div>
+          <div class="dz-title" id="gq-dz-title">Drop challan here (optional)</div>
+          <div class="dz-sub">.xlsx · .xls · .csv · .pdf — Hero DMS GRN format supported</div>
+        </div>
+        <div id="gq-preview" style="display:none;margin-bottom:12px;
+          overflow-x:auto;max-height:200px;border:1px solid var(--border);border-radius:4px">
+          <table style="width:100%">
+            <thead><tr><th>#</th><th>Part No</th><th style="text-align:right">Qty</th></tr></thead>
+            <tbody id="gq-preview-body"></tbody>
+          </table>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn" id="gq-create-btn" onclick="gq_createGrn()">
+            ✓ CREATE GRN
+          </button>
+          <button class="btn btn-ghost" onclick="go('new-delivery')">
+            Full Workflow →
+          </button>
+          <div class="mono" id="gq-lines-lbl" style="margin-left:auto">0 lines</div>
+        </div>
+        <div id="gq-result" style="display:none;margin-top:10px;
+          font-size:12px;color:var(--green);font-family:var(--font)"></div>
+      </div>
+    </div>
+
+    <!-- GRN list -->
+    <div class="card" style="flex:1;min-height:0">
+      <div class="card-hdr">
+        <div class="card-title">ALL GRNs</div>
+        <div class="mono" id="grn-count">—</div>
+      </div>
+      <div style="overflow-y:auto;flex:1;min-height:0">
+        <table>
+          <thead><tr>
+            <th>GRN #</th><th>Invoice</th><th>Supplier</th>
+            <th>Status</th><th>Progress</th>
+            <th style="text-align:right">Lines</th><th>Created</th>
+          </tr></thead>
+          <tbody id="grn-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ── CONFIG ──────────────────────────────────────────────────
+const SB_URL = 'https://wqdpvalgkfqyfntalfxd.supabase.co';
+const KEY     = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndxZHB2YWxna2ZxeWZudGFsZnhkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMzODI3NDIsImV4cCI6MjA4ODk1ODc0Mn0.OIOeqjYci1QPfsToDdFJ_nnkWia_L9E68MkJYQWt7NY';
+
+const H = () => ({
+  'apikey': KEY,
+  'Authorization': 'Bearer ' + (token || KEY),
+  'Content-Type': 'application/json',
+});
+
+let token   = null;
+let userId  = null;
+let liveChannel = null;
+let allCounts   = [];
+let liveTimer   = null;
+
+// ── HELPERS ──────────────────────────────────────────────────
+const g    = id => document.getElementById(id);
+const fmt  = iso => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleTimeString('en-IN', {hour:'2-digit', minute:'2-digit'});
+};
+const fmtDate = iso => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-IN',
+    {day:'2-digit', month:'short', year:'numeric'});
+};
+const elapsed = iso => {
+  if (!iso) return '—';
+  const s = Math.floor((Date.now() - new Date(iso)) / 1000);
+  if (s < 60)  return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s/60)}m ago`;
+  return `${Math.floor(s/3600)}h ago`;
+};
+let toastTimer;
+const toast = msg => {
+  const el = g('toast');
+  el.textContent = msg;
+  el.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), 2800);
+};
+
+async function sb(path, opts = {}) {
+  const r = await fetch(SB_URL + path, {
+    headers: H(), ...opts
+  });
+  if (!r.ok) {
+    const txt = await r.text();
+    throw new Error(`${r.status} ${txt}`);
+  }
+  if (r.status === 204 || r.status === 201) {
+    const txt = await r.text();
+    if (!txt || !txt.trim()) return null;
+    try { return JSON.parse(txt); } catch(_) { return null; }
+  }
+  return r.json();
+}
+
+// ── AUTH ─────────────────────────────────────────────────────
+async function doLogin() {
+  const email = g('l-email').value.trim();
+  const pass  = g('l-pass').value.trim();
+  const btn   = g('login-btn');
+  const err   = g('login-err');
+  err.style.display = 'none';
+  btn.textContent = 'SIGNING IN…';
+  btn.disabled = true;
+  try {
+    const r = await fetch(SB_URL + '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: { apikey: KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: pass }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error_description || 'Login failed');
+    token  = d.access_token;
+    userId = d.user?.id;
+    // Show dashboard
+    g('p-login').style.display  = 'none';
+    g('p-login').classList.remove('on');
+    g('live-dot').style.display = 'flex';
+    g('live-label').style.display = 'flex';
+    g('conn-status').textContent = email.split('@')[0];
+    g('conn-status').style.color = 'var(--y)';
+    go('live');
+  } catch(e) {
+    err.textContent  = e.message;
+    err.style.display = 'block';
+  } finally {
+    btn.textContent = 'SIGN IN';
+    btn.disabled = false;
+  }
+}
+
+g('l-pass').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doLogin();
+});
+
+function logout() {
+  token = null; userId = null;
+  clearInterval(liveTimer);
+  g('p-login').style.display  = 'flex';
+  g('p-login').classList.add('on');
+  document.querySelectorAll('.panel:not(#p-login)')
+    .forEach(p => p.classList.remove('on'));
+  g('live-dot').style.display   = 'none';
+  g('live-label').style.display = 'none';
+  g('conn-status').textContent  = '—';
+  g('conn-status').style.color  = 'var(--muted)';
+}
+
+// ── ROUTING ──────────────────────────────────────────────────
+function go(name) {
+  document.querySelectorAll('.panel').forEach(p => {
+    if (p.id === 'p-login') return;
+    p.classList.remove('on');
+  });
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('on'));
+  const panel = g('p-' + name);
+  const tab   = g('t-' + name);
+  if (panel) panel.classList.add('on');
+  if (tab)   tab.classList.add('on');
+
+  if (name === 'live')         { refreshLive();  startLiveTimer(); }
+  if (name === 'locate')       { loadBrowse(); }
+  if (name === 'grn')          { refreshGrn(); }
+  if (name === 'new-delivery') { initDelivery(); }
+  if (name === 'pick')         { initPick(); }
+  if (name === 'audit')        { initAudit(); }
+}
+
+// ── LIVE OPS ─────────────────────────────────────────────────
+function startLiveTimer() {
+  clearInterval(liveTimer);
+  liveTimer = setInterval(refreshLive, 15000);
+}
+
+async function refreshLive() {
+  if (!token) return;
+  g('live-updated').textContent = 'Updated ' + fmt(new Date().toISOString());
+  g('worker-ts').textContent    = fmt(new Date().toISOString());
+
+  try {
+    // Parallel fetch
+    const [counts, movements, grns] = await Promise.all([
+      sb('/rest/v1/stock_counts?select=*,scanned_by&order=scanned_at.desc&limit=100'),
+      sb('/rest/v1/grn_movements?select=*&order=created_at.desc&limit=100'),
+      sb('/rest/v1/grn_headers?select=*&status=eq.OPEN'),
+    ]);
+
+    // Today's date string
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    // Scans today (stock_counts)
+    const scansToday = (counts || []).filter(c =>
+      c.scanned_at?.startsWith(todayStr));
+
+    // Bins counted today
+    const binsToday = new Set(scansToday.map(c => c.bin_qr_code)).size;
+
+    g('ls-scans-today').textContent = scansToday.length.toLocaleString('en-IN');
+    g('ls-bins-today').textContent  = binsToday.toLocaleString('en-IN');
+    g('ls-grn-open').textContent    = (grns || []).length;
+    refreshDevices();
+
+    // Build worker activity from last 2h
+    const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    const recentSC = (counts || []).filter(c => c.scanned_at > cutoff);
+    const recentGM = (movements || []).filter(m => m.created_at > cutoff);
+
+    // Group by scanned_by
+    const workerMap = {};
+    recentSC.forEach(c => {
+      const uid = c.scanned_by || 'unknown';
+      if (!workerMap[uid]) workerMap[uid] = {
+        uid, bins: 0, lastAt: null, lastBin: null, lastPart: null, type: 'count'
+      };
+      workerMap[uid].bins++;
+      if (!workerMap[uid].lastAt || c.scanned_at > workerMap[uid].lastAt) {
+        workerMap[uid].lastAt   = c.scanned_at;
+        workerMap[uid].lastBin  = c.bin_qr_code;
+        workerMap[uid].lastPart = c.part_no;
+      }
+    });
+    recentGM.forEach(m => {
+      const uid = m.scanned_by || 'unknown';
+      if (!workerMap[uid]) workerMap[uid] = {
+        uid, bins: 0, lastAt: null, lastBin: null, lastPart: null, type: 'grn'
+      };
+      workerMap[uid].bins++;
+      if (!workerMap[uid].lastAt || m.created_at > workerMap[uid].lastAt) {
+        workerMap[uid].lastAt   = m.created_at;
+        workerMap[uid].lastBin  = m.bin_qr_code;
+        workerMap[uid].lastPart = m.part_no;
+        workerMap[uid].type     = 'grn';
+      }
+    });
+
+    const workers = Object.values(workerMap);
+    g('ls-active').textContent = workers.length;
+
+    // Render worker cards
+    const grid = g('workers-grid');
+    if (workers.length === 0) {
+      grid.innerHTML = `<div class="empty">
+        <div class="empty-icon">📡</div>
+        <div class="empty-txt">No activity in last 2 hours</div>
+        <div class="empty-sub">Workers appear here when they scan</div>
+      </div>`;
+    } else {
+      // Sort: most recent first
+      workers.sort((a,b) => (b.lastAt||'').localeCompare(a.lastAt||''));
+      const idleCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      const maxBins = Math.max(...workers.map(w => w.bins), 1);
+
+      grid.innerHTML = workers.map(w => {
+        const isIdle  = !w.lastAt || w.lastAt < idleCutoff;
+        const pct     = Math.round(w.bins / maxBins * 100);
+        const uid_short = w.uid === 'unknown'
+          ? 'Unknown' : 'Worker ' + w.uid.slice(-6).toUpperCase();
+        const action  = w.type === 'grn'
+          ? `GRN → ${w.lastBin || '—'}`
+          : `Count → ${w.lastBin || '—'}`;
+        return `
+          <div class="worker-card ${isIdle ? 'idle' : 'active'}">
+            <div class="worker-name">${uid_short}</div>
+            <div class="worker-action">${action}</div>
+            <div class="worker-meta">
+              <div>
+                <div class="worker-time">${elapsed(w.lastAt)}</div>
+                <div class="mono" style="font-size:10px;margin-top:1px">
+                  ${w.type === 'grn' ? 'GRN picker' : 'Stock counter'}
+                </div>
+              </div>
+              <div style="text-align:right">
+                <div class="worker-count">${w.bins}</div>
+                <div class="worker-count-lbl">bins<br>scanned</div>
+              </div>
+            </div>
+            <div class="timeline">
+              <div class="timeline-fill" style="width:${pct}%"></div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    // Feed — merge stock_counts + grn_movements, sort by time desc
+    const feed = [
+      ...(counts  || []).slice(0, 30).map(c => ({
+        time: c.scanned_at, worker: c.scanned_by,
+        action: 'COUNT', part: c.part_no,
+        bin: c.bin_qr_code, qty: c.physical_qty,
+      })),
+      ...(movements || []).slice(0, 20).map(m => ({
+        time: m.created_at, worker: m.scanned_by,
+        action: 'GRN', part: m.part_no,
+        bin: m.bin_qr_code, qty: m.qty_placed,
+      })),
+    ].sort((a,b) => (b.time||'').localeCompare(a.time||'')).slice(0,50);
+
+    g('feed-body').innerHTML = feed.length === 0
+      ? `<tr><td colspan="6" class="empty">
+          <div class="empty-txt">No activity yet</div></td></tr>`
+      : feed.map(f => `
+        <tr>
+          <td class="mono">${fmt(f.time)}</td>
+          <td class="mono">${f.worker
+            ? f.worker.slice(-6).toUpperCase() : '—'}</td>
+          <td>
+            <span class="badge ${f.action==='GRN'?'badge-b':'badge-y'}">
+              ${f.action}
+            </span>
+          </td>
+          <td class="mono-y">${f.part || '—'}</td>
+          <td>${f.bin
+            ? `<span class="bin-chip">${f.bin}</span>` : '—'}</td>
+          <td style="text-align:right;font-family:var(--font);
+            font-weight:600">${f.qty ?? '—'}</td>
+        </tr>`).join('');
+
+  } catch(e) {
+    console.error('Live error:', e);
+    toast('Live refresh error: ' + e.message);
+  }
+}
+
+// ── PART LOCATOR ─────────────────────────────────────────────
+async function loadBrowse() {
+  try {
+    const rows = await sb(
+      '/rest/v1/parts_master?select=part_no,b_parts_name,' +
+      'market_name,official_desc,stock_qty,mrp,bin1' +
+      '&order=stock_qty.desc.nullslast&limit=50');
+    g('loc-browse-body').innerHTML = (rows || []).map(r => `
+      <tr onclick="quickLocate('${r.part_no}')"
+        style="cursor:pointer">
+        <td class="mono-y">${r.part_no}</td>
+        <td>${(r.b_parts_name && r.b_parts_name !== 'nan' ? r.b_parts_name :
+           r.market_name && r.market_name !== 'nan' ? r.market_name :
+           r.official_desc && r.official_desc !== 'nan' ? r.official_desc : '—')}</td>
+        <td>${r.bin1
+          ? `<span class="bin-chip">${r.bin1}</span>` : '—'}</td>
+        <td style="text-align:right;font-family:var(--font);
+          font-weight:600;color:${r.stock_qty > 0
+          ? 'var(--green)' : 'var(--red)'}">${r.stock_qty}</td>
+        <td style="text-align:right;font-family:var(--font)">
+          ${r.mrp > 0 ? '₹' + r.mrp.toLocaleString('en-IN') : '—'}</td>
+      </tr>`).join('');
+  } catch(e) { toast('Browse error: ' + e.message); }
+}
+
+function quickLocate(pn) {
+  g('loc-input').value = pn;
+  locatePart();
+}
+
+async function locatePart() {
+  const q = g('loc-input').value.trim().toUpperCase();
+  if (!q) return;
+  const resCard = g('loc-results');
+  const resBody = g('loc-result-body');
+  resCard.style.display = 'block';
+  resBody.innerHTML = '<div style="padding:16px"><span class="spin"></span></div>';
+
+  try {
+    // Try exact part number first
+    let rows = await sb(
+      `/rest/v1/parts_master?select=part_no,b_parts_name,` +
+      `market_name,official_desc,stock_qty,mrp,bin1,dlc` +
+      `&part_no=eq.${encodeURIComponent(q)}`);
+
+    // If no exact match, try name search
+    if (!rows || rows.length === 0) {
+      rows = await sb(
+        `/rest/v1/parts_master?select=part_no,b_parts_name,` +
+        `market_name,official_desc,stock_qty,mrp,bin1,dlc` +
+        `&or=(b_parts_name.ilike.%25${q}%25,` +
+        `market_name.ilike.%25${q}%25,` +
+        `official_desc.ilike.%25${q}%25)&limit=10`);
+    }
+
+    if (!rows || rows.length === 0) {
+      resBody.innerHTML = `<div class="empty">
+        <div class="empty-icon">🔍</div>
+        <div class="empty-txt">No parts found for "${q}"</div>
+      </div>`;
+      g('loc-result-title').textContent = 'RESULTS';
+      g('loc-stock-badge').textContent  = '0 found';
+      return;
+    }
+
+    g('loc-result-title').textContent =
+      rows.length === 1
+        ? (rows[0].b_parts_name && rows[0].b_parts_name !== 'nan' ? rows[0].b_parts_name :
+           rows[0].market_name && rows[0].market_name !== 'nan' ? rows[0].market_name :
+           rows[0].official_desc && rows[0].official_desc !== 'nan' ? rows[0].official_desc : rows[0].part_no)
+        : `${rows.length} parts found`;
+    g('loc-stock-badge').textContent = rows.length === 1
+      ? `Stock: ${rows[0].stock_qty} pcs`
+      : `${rows.length} results`;
+
+    if (rows.length === 1) {
+      const r = rows[0];
+      // Also fetch bin assignment from warehouse_bins
+      const bins = await sb(
+        `/rest/v1/warehouse_bins?select=qr_code,rack,shelf,bin,` +
+        `primary_part_no,assigned_part_nos` +
+        `&or=(primary_part_no.eq.${r.part_no},` +
+        `assigned_part_nos.cs.{${r.part_no}})` +
+        `&is_active=eq.true`);
+
+      resBody.innerHTML = `
+        <div style="display:grid;grid-template-columns:1fr 1fr;
+          gap:16px;margin-bottom:16px">
+          <div>
+            <div class="mono" style="margin-bottom:6px">PART NO</div>
+            <div style="font-family:var(--font);font-size:15px;
+              font-weight:700;color:var(--y)">${r.part_no}</div>
+          </div>
+          <div>
+            <div class="mono" style="margin-bottom:6px">STOCK</div>
+            <div style="font-family:var(--font);font-size:22px;
+              font-weight:700;color:${r.stock_qty > 0
+              ? 'var(--green)' : 'var(--red)'}">${r.stock_qty}
+              <span style="font-size:12px;color:var(--muted)">pcs</span>
+            </div>
+          </div>
+          <div>
+            <div class="mono" style="margin-bottom:6px">MRP</div>
+            <div style="font-family:var(--font);font-size:15px;
+              font-weight:600">
+              ${r.mrp > 0 ? '₹' + r.mrp.toLocaleString('en-IN') : '—'}
+            </div>
+          </div>
+          <div>
+            <div class="mono" style="margin-bottom:6px">COST</div>
+            <div style="font-family:var(--font);font-size:15px;
+              font-weight:600;color:var(--muted)">
+              ${r.dlc > 0 ? '₹' + r.dlc.toLocaleString('en-IN') : '—'}
+            </div>
+          </div>
+        </div>
+        <div class="mono" style="margin-bottom:8px">
+          BIN LOCATIONS (${(bins||[]).length})
+        </div>
+        ${(bins||[]).length === 0
+          ? '<div style="color:var(--muted);font-size:12px">No bin assigned</div>'
+          : (bins||[]).map(b => `
+            <div style="display:flex;align-items:center;gap:10px;
+              padding:10px;background:var(--bg);border-radius:4px;
+              margin-bottom:6px;border:1px solid var(--border)">
+              <span class="bin-chip" style="font-size:13px">${b.qr_code}</span>
+              <span class="mono">Rack ${b.rack} · Shelf ${b.shelf} · ${b.bin}</span>
+              ${b.primary_part_no === r.part_no
+                ? '<span class="badge badge-y" style="margin-left:auto">Primary</span>'
+                : '<span class="badge badge-muted" style="margin-left:auto">Shared</span>'}
+            </div>`).join('')
+        }`;
+    } else {
+      resBody.innerHTML = `<table style="width:100%">
+        <thead><tr>
+          <th>Part No</th><th>Name</th><th>Bin</th>
+          <th style="text-align:right">Stock</th>
+        </tr></thead>
+        <tbody>
+          ${rows.map(r => `<tr onclick="quickLocate('${r.part_no}')"
+            style="cursor:pointer">
+            <td class="mono-y">${r.part_no}</td>
+            <td>${(r.b_parts_name && r.b_parts_name !== 'nan' ? r.b_parts_name :
+              r.market_name && r.market_name !== 'nan' ? r.market_name : '—')}</td>
+            <td>${r.bin1
+              ? `<span class="bin-chip">${r.bin1}</span>` : '—'}</td>
+            <td style="text-align:right;font-family:var(--font);
+              font-weight:600;color:${r.stock_qty > 0
+              ? 'var(--green)' : 'var(--red)'}">${r.stock_qty}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>`;
+    }
+  } catch(e) {
+    resBody.innerHTML = `<div class="empty">
+      <div class="empty-txt">Error: ${e.message}</div></div>`;
+  }
+}
+
+// ── GRN ──────────────────────────────────────────────────────
+async function refreshGrn() {
+  try {
+    const grns = await sb(
+      '/rest/v1/grn_headers?select=*&order=created_at.desc');
+    const now   = new Date();
+    const month = now.toISOString().slice(0, 7);
+
+    const open   = (grns||[]).filter(g => g.status === 'OPEN');
+    const closed = (grns||[]).filter(g =>
+      g.status === 'CLOSED' && g.created_at?.startsWith(month));
+
+    g('gs-open').textContent   = open.length;
+    g('gs-closed').textContent = closed.length;
+
+    // Get line counts
+    const lines = grns?.length > 0
+      ? await sb('/rest/v1/grn_lines?select=*&status=eq.PENDING')
+      : [];
+    const discrepancy = grns?.length > 0
+      ? await sb('/rest/v1/grn_lines?select=*' +
+          '&or=(status.eq.SHORT,status.eq.EXCESS)')
+      : [];
+
+    g('gs-lines').textContent = (lines||[]).length;
+    g('gs-disc').textContent  = (discrepancy||[]).length;
+    g('grn-count').textContent = `${(grns||[]).length} total`;
+    g('grn-sub').textContent  = `${open.length} open`;
+
+    // Get all lines for progress
+    const allLines = grns?.length > 0
+      ? await sb('/rest/v1/grn_lines?select=grn_id,status')
+      : [];
+    const linesByGrn = {};
+    (allLines||[]).forEach(l => {
+      if (!linesByGrn[l.grn_id]) linesByGrn[l.grn_id] = [];
+      linesByGrn[l.grn_id].push(l.status);
+    });
+
+    g('grn-body').innerHTML = (grns||[]).length === 0
+      ? `<tr><td colspan="7" style="padding:32px;
+          text-align:center;color:var(--muted)">
+          No GRNs yet — create one in the Flutter app</td></tr>`
+      : (grns||[]).map(gr => {
+          const ls = linesByGrn[gr.id] || [];
+          const complete = ls.filter(s => s === 'COMPLETE').length;
+          const short    = ls.filter(s => s === 'SHORT').length;
+          const excess   = ls.filter(s => s === 'EXCESS').length;
+          const pending  = ls.filter(s => s === 'PENDING').length;
+          const total    = ls.length;
+          const pct      = total > 0 ? Math.round(complete/total*100) : 0;
+
+          const statusBadge = gr.status === 'OPEN'
+            ? '<span class="badge badge-g">OPEN</span>'
+            : gr.status === 'CLOSED'
+            ? '<span class="badge badge-muted">CLOSED</span>'
+            : '<span class="badge badge-r">CANCELLED</span>';
+
+          return `<tr>
+            <td class="mono-y" style="font-weight:700">${gr.grn_number}</td>
+            <td class="mono">${gr.invoice_number}</td>
+            <td style="color:var(--muted)">${gr.supplier || 'Hero MotoCorp'}</td>
+            <td>${statusBadge}</td>
+            <td style="min-width:140px">
+              <div style="display:flex;align-items:center;gap:8px">
+                <div style="flex:1;height:4px;background:var(--border);
+                  border-radius:2px;overflow:hidden">
+                  <div style="height:100%;width:${pct}%;
+                    background:var(--green);border-radius:2px"></div>
+                </div>
+                <span class="mono" style="font-size:10px">${pct}%</span>
+              </div>
+              <div style="display:flex;gap:6px;margin-top:4px">
+                ${complete > 0
+                  ? `<span class="badge badge-g" style="font-size:9px">${complete} done</span>` : ''}
+                ${short > 0
+                  ? `<span class="badge badge-o" style="font-size:9px">${short} short</span>` : ''}
+                ${excess > 0
+                  ? `<span class="badge badge-b" style="font-size:9px">${excess} excess</span>` : ''}
+                ${pending > 0
+                  ? `<span class="badge badge-muted" style="font-size:9px">${pending} pending</span>` : ''}
+              </div>
+            </td>
+            <td style="text-align:right;font-family:var(--font)">${total}</td>
+            <td class="mono">${fmtDate(gr.created_at)}</td>
+          </tr>`;
+        }).join('');
+  } catch(e) { toast('GRN error: ' + e.message); }
+}
+
+// ── GRN QUICK CREATE ──────────────────────────────────────────
+let gqLines = [];
+function grn_toggleCreate() {
+  const form = g('grn-quick-form');
+  const lbl  = g('grn-quick-toggle');
+  const open = form.style.display !== 'none';
+  form.style.display = open ? 'none' : 'block';
+  lbl.textContent    = open ? '▶ Expand' : '▼ Collapse';
+  if (!open) {
+    // Set today's date
+    g('gq-date').value = new Date().toISOString().slice(0,10);
+  }
+}
+
+function gq_onFile(file) {
+  if (!file) return;
+  if (file.name.toLowerCase().endsWith('.pdf')) { gq_parsePdf(file); return; }
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const wb   = XLSX.read(e.target.result, {type:'array'});
+      const ws   = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+      // Find header row with part + qty
+      let hdr = 0;
+      for (let i = 0; i < Math.min(8, rows.length); i++) {
+        const r = rows[i].map(c => String(c).toLowerCase());
+        if (r.some(c => c.includes('part') || c.includes('item')) &&
+            r.some(c => c.includes('qty') || c.includes('quant'))) { hdr = i; break; }
+      }
+      const h    = rows[hdr].map(c => String(c).toLowerCase());
+      const piPn = h.findIndex(c => c.includes('part') || c.includes('item'));
+      const piQty= h.findIndex(c => c.includes('qty') || c.includes('quant'));
+      gqLines = [];
+      for (let i = hdr + 1; i < rows.length; i++) {
+        const pn  = String(rows[i][piPn >= 0 ? piPn : 0] || '').trim().toUpperCase();
+        const qty = parseFloat(String(rows[i][piQty >= 0 ? piQty : 1] || '0').replace(/,/g,''));
+        if (!pn || isNaN(qty) || qty <= 0) continue;
+        if (!/^[A-Z0-9]/.test(pn)) continue;
+        gqLines.push({part_no: pn, invoiced_qty: qty});
+      }
+      g('gq-dz-title').textContent = file.name + ` (${gqLines.length} lines)`;
+      g('gq-dz').classList.add('has-file');
+      g('gq-lines-lbl').textContent = `${gqLines.length} lines`;
+      g('gq-preview-body').innerHTML = gqLines.map((l,i) =>
+        `<tr><td class="mono" style="color:var(--muted)">${i+1}</td>
+         <td class="mono-y">${l.part_no}</td>
+         <td style="text-align:right;font-family:var(--font);font-weight:700">${l.invoiced_qty}</td></tr>`
+      ).join('');
+      g('gq-preview').style.display = gqLines.length ? 'block' : 'none';
+      toast(`✓ ${gqLines.length} lines loaded`);
+    } catch(err) { toast('File error: ' + err.message); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+async function gq_parsePdf(file) {
+  if (typeof pdfjsLib === 'undefined') { toast('PDF library not loaded — refresh'); return; }
+  g('gq-dz-title').textContent = 'Reading PDF…';
+  try {
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({data: buf}).promise;
+    const PART_RE = /^[0-9A-Z]{8,16}S$/;
+    let invoiceNo = '';
+    const allLines = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page  = await pdf.getPage(p);
+      const tc    = await page.getTextContent();
+      const items = tc.items.sort((a,b) => (b.transform[5]-a.transform[5]) || (a.transform[4]-b.transform[4]));
+      let cur = [], lastY = null;
+      for (const it of items) {
+        const y = Math.round(it.transform[5]);
+        if (lastY !== null && Math.abs(y - lastY) > 6) { if (cur.length) allLines.push(cur.map(i=>i.str).join(' ')); cur = []; }
+        cur.push(it); lastY = y;
+      }
+      if (cur.length) allLines.push(cur.map(i=>i.str).join(' '));
+    }
+    // Extract invoice number
+    for (const ln of allLines) {
+      const m = ln.match(/invoice\s*(?:no\.?|number|#)?\s*[:\-]?\s*([A-Z0-9\/\-]{5,30})/i);
+      if (m) { invoiceNo = m[1].trim(); break; }
+    }
+    if (invoiceNo && !g('gq-invoice').value.trim()) g('gq-invoice').value = invoiceNo;
+    // Parse part rows
+    gqLines = [];
+    for (const ln of allLines) {
+      const parts = ln.trim().split(/\s+/);
+      const pnIdx = parts.findIndex(p => PART_RE.test(p));
+      if (pnIdx < 0) continue;
+      const pn = parts[pnIdx];
+      // Look for a number after the part no — invoice qty
+      let qty = 0;
+      for (let k = pnIdx + 1; k < parts.length; k++) {
+        const n = parseFloat(parts[k].replace(/,/g,''));
+        if (!isNaN(n) && n > 0) { qty = n; break; }
+      }
+      if (qty > 0) gqLines.push({part_no: pn, invoiced_qty: qty});
+    }
+    g('gq-dz-title').textContent = file.name + ` (${gqLines.length} lines)`;
+    g('gq-dz').classList.add('has-file');
+    g('gq-lines-lbl').textContent = `${gqLines.length} lines`;
+    g('gq-preview-body').innerHTML = gqLines.map((l,i) =>
+      `<tr><td class="mono" style="color:var(--muted)">${i+1}</td>
+       <td class="mono-y">${l.part_no}</td>
+       <td style="text-align:right;font-family:var(--font);font-weight:700">${l.invoiced_qty}</td></tr>`
+    ).join('');
+    g('gq-preview').style.display = gqLines.length ? 'block' : 'none';
+    toast(`✓ ${gqLines.length} lines from PDF`);
+  } catch(err) {
+    toast('PDF error: ' + err.message);
+    g('gq-dz-title').textContent = 'Error reading PDF';
+  }
+}
+
+async function gq_createGrn() {
+  const inv = g('gq-invoice').value.trim().toUpperCase();
+  if (!inv) { toast('Enter invoice number'); return; }
+  const btn = g('gq-create-btn');
+  btn.textContent = 'Creating…'; btn.disabled = true;
+  try {
+    const hdr = await sb('/rest/v1/grn_headers', {
+      method:'POST',
+      headers:{...H(), Prefer:'return=representation'},
+      body: JSON.stringify({
+        invoice_number: inv,
+        invoice_date:   g('gq-date').value || null,
+        supplier:       g('gq-supplier').value.trim() || 'Hero MotoCorp',
+        notes:          g('gq-notes').value.trim() || null,
+      }),
+    });
+    const grn = Array.isArray(hdr) ? hdr[0] : hdr;
+    if (!grn?.id) throw new Error('Header creation failed');
+    if (gqLines.length > 0) {
+      // Lookup part names
+      const pns = [...new Set(gqLines.map(l => l.part_no))];
+      let nameMap = {};
+      for (let i = 0; i < pns.length; i += 50) {
+        const batch = pns.slice(i, i+50);
+        const rows  = await sb(
+          `/rest/v1/parts_master?select=part_no,b_parts_name,market_name` +
+          `&part_no=in.(${batch.map(p=>`"${p}"`).join(',')})`);
+        (rows||[]).forEach(r => { nameMap[r.part_no] = r.b_parts_name||r.market_name||''; });
+      }
+      const payload = gqLines.map(l => ({
+        grn_id: grn.id, part_no: l.part_no,
+        part_name: nameMap[l.part_no]||'', invoiced_qty: l.invoiced_qty,
+      }));
+      for (let i = 0; i < payload.length; i += 100) {
+        await sb('/rest/v1/grn_lines', {
+          method:'POST',
+          headers:{...H(), Prefer:'return=minimal'},
+          body: JSON.stringify(payload.slice(i, i+100)),
+        });
+      }
+    }
+    const res = g('gq-result');
+    res.textContent = `✓ ${grn.grn_number || grn.id.slice(-8).toUpperCase()} created${gqLines.length ? ` — ${gqLines.length} lines` : ' (no lines — add from app)'}`;
+    res.style.display = 'block';
+    toast('✓ GRN created');
+    gqLines = [];
+    g('gq-invoice').value = '';
+    g('gq-notes').value   = '';
+    g('gq-dz').classList.remove('has-file');
+    g('gq-dz-title').textContent = 'Drop challan Excel here (optional)';
+    g('gq-preview').style.display = 'none';
+    g('gq-lines-lbl').textContent = '0 lines';
+    setTimeout(refreshGrn, 400);
+  } catch(e) {
+    toast('Error: ' + e.message);
+  } finally {
+    btn.textContent = '✓ CREATE GRN'; btn.disabled = false;
+  }
+}
+</script>
+
+<!-- ══ NEW DELIVERY PANEL ══════════════════════════════════════ -->
+<style>
+/* Drop zone */
+.dz{
+  border:2px dashed var(--border);border-radius:6px;
+  padding:36px 20px;text-align:center;cursor:pointer;
+  transition:border-color .15s,background .15s;position:relative;
+}
+.dz:hover,.dz.ov{border-color:var(--y);background:rgba(245,200,0,.04)}
+.dz input[type=file]{
+  position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%
+}
+.dz-icon{font-size:28px;opacity:.35;margin-bottom:10px}
+.dz-title{font-size:13px;font-weight:600;color:var(--txt);margin-bottom:4px}
+.dz-sub{font-size:11px;color:var(--muted)}
+.dz.has-file{border-color:var(--green);background:rgba(34,197,94,.04)}
+.dz.has-file .dz-icon{opacity:1}
+
+/* Step indicator */
+.steps{display:flex;align-items:center;gap:0;margin-bottom:24px}
+.step{
+  display:flex;align-items:center;gap:8px;
+  font-size:11px;font-family:var(--font);
+}
+.step-num{
+  width:22px;height:22px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:10px;font-weight:700;flex-shrink:0;
+  background:var(--border);color:var(--muted);
+  transition:background .2s,color .2s;
+}
+.step.done .step-num{background:var(--green);color:#000}
+.step.active .step-num{background:var(--y);color:#000}
+.step-label{color:var(--muted)}
+.step.active .step-label{color:var(--txt)}
+.step.done .step-label{color:var(--green)}
+.step-line{flex:1;height:1px;background:var(--border);margin:0 10px}
+
+/* Preview table */
+#preview-wrap{overflow-x:auto;max-height:300px;overflow-y:auto}
+#preview-wrap table td{font-size:11px;padding:7px 10px}
+#preview-wrap table td:last-child{
+  text-align:right;font-family:var(--font);font-weight:700;color:var(--y)
+}
+
+/* Form fields */
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;
+  margin-bottom:14px}
+.field{display:flex;flex-direction:column;gap:5px}
+.field label{font-size:10px;color:var(--muted);font-family:var(--font);
+  letter-spacing:.06em;text-transform:uppercase}
+.field input,.field select{
+  background:var(--bg);border:1px solid var(--border);
+  border-radius:4px;color:var(--txt);font-family:var(--font);
+  font-size:12px;padding:8px 10px;outline:none;
+  transition:border-color .12s;
+}
+.field input:focus,.field select:focus{border-color:var(--y)}
+.field input::placeholder{color:var(--muted)}
+
+/* Success banner */
+#delivery-success{
+  display:none;background:rgba(34,197,94,.08);
+  border:1px solid rgba(34,197,94,.25);border-radius:6px;
+  padding:20px 24px;text-align:center;
+}
+.success-title{font-family:var(--font);font-size:15px;
+  font-weight:700;color:var(--green);margin-bottom:6px}
+.success-sub{font-size:12px;color:var(--muted)}
+.success-grn{font-family:var(--font);font-size:22px;
+  font-weight:700;color:var(--y);margin:10px 0}
+
+/* Manual line entry */
+.manual-line-row{
+  display:grid;grid-template-columns:1fr 120px 36px;
+  gap:8px;align-items:start;margin-bottom:8px;
+}
+</style>
+
+<div class="panel" id="p-new-delivery">
+  <div class="panel-hdr">
+    <div class="panel-title">NEW DELIVERY — CREATE GRN</div>
+    <div class="panel-sub">Upload challan → pickers start immediately</div>
+  </div>
+  <div class="panel-inner" style="max-width:860px">
+
+    <!-- Step indicator -->
+    <div class="steps">
+      <div class="step active" id="stp-1">
+        <div class="step-num">1</div>
+        <div class="step-label">Invoice details</div>
+      </div>
+      <div class="step-line"></div>
+      <div class="step" id="stp-2">
+        <div class="step-num">2</div>
+        <div class="step-label">Add parts</div>
+      </div>
+      <div class="step-line"></div>
+      <div class="step" id="stp-3">
+        <div class="step-num">3</div>
+        <div class="step-label">Review &amp; create</div>
+      </div>
+    </div>
+
+    <!-- Success state -->
+    <div id="delivery-success">
+      <div class="success-title">✓ GRN Created Successfully</div>
+      <div class="success-grn" id="success-grn-no">GRN-2026-0001</div>
+      <div class="success-sub">
+        Pickers can now see this delivery in the Flutter app and start scanning.
+      </div>
+      <div style="display:flex;gap:10px;justify-content:center;margin-top:16px">
+        <button class="btn btn-ghost" onclick="go('grn')">View in GRN tab</button>
+        <button class="btn" onclick="resetDelivery()">+ New Delivery</button>
+      </div>
+    </div>
+
+    <!-- STEP 1 — Invoice details -->
+    <div id="step1-card" class="card">
+      <div class="card-hdr">
+        <div class="card-title">STEP 1 — INVOICE DETAILS</div>
+      </div>
+      <div class="card-body">
+        <div class="field-row">
+          <div class="field">
+            <label>Invoice / Challan Number *</label>
+            <input id="d-invoice" type="text"
+              placeholder="e.g. INV-2026-00123"
+              style="text-transform:uppercase">
+          </div>
+          <div class="field">
+            <label>Invoice Date</label>
+            <input id="d-date" type="date">
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Supplier</label>
+            <input id="d-supplier" type="text"
+              value="Hero MotoCorp" placeholder="Hero MotoCorp">
+          </div>
+          <div class="field">
+            <label>Notes (optional)</label>
+            <input id="d-notes" type="text"
+              placeholder="e.g. Partial delivery, 2 boxes damaged">
+          </div>
+        </div>
+        <button class="btn" onclick="step1Next()">
+          Continue → Add Parts
+        </button>
+      </div>
+    </div>
+
+    <!-- STEP 2 — Add parts -->
+    <div id="step2-card" class="card" style="display:none">
+      <div class="card-hdr">
+        <div class="card-title">STEP 2 — ADD PARTS FROM CHALLAN</div>
+        <div class="mono" id="line-count-badge">0 lines</div>
+      </div>
+      <div class="card-body">
+
+        <!-- Method toggle -->
+        <div style="display:flex;gap:8px;margin-bottom:18px">
+          <button class="btn" id="method-excel"
+            onclick="setMethod('excel')"
+            style="flex:1">
+            📊 Upload Excel
+          </button>
+          <button class="btn btn-ghost" id="method-manual"
+            onclick="setMethod('manual')"
+            style="flex:1">
+            ✏️ Enter Manually
+          </button>
+        </div>
+
+        <!-- Excel upload -->
+        <div id="excel-section">
+          <div class="dz" id="challan-dz"
+            ondragover="event.preventDefault();this.classList.add('ov')"
+            ondragleave="this.classList.remove('ov')"
+            ondrop="onChallaDrop(event)">
+            <input type="file" accept=".xlsx,.xls,.csv,.pdf"
+              onchange="onChallanFile(event)">
+            <div class="dz-icon" id="dz-icon">📄</div>
+            <div class="dz-title" id="dz-title">
+              Drop challan Excel here
+            </div>
+            <div class="dz-sub" id="dz-sub">
+              .xlsx · .xls · .csv · .pdf — Hero DMS challan format supported
+            </div>
+          </div>
+          <div id="col-mapper" style="display:none;margin-top:14px">
+            <div class="card-hdr" style="padding:10px 14px;
+              border-radius:4px 4px 0 0;border:1px solid var(--border);
+              border-bottom:none;background:var(--surface)">
+              <div class="card-title">MAP COLUMNS</div>
+              <div class="mono" id="mapper-rows">—</div>
+            </div>
+            <div style="background:var(--card);border:1px solid var(--border);
+              border-radius:0 0 4px 4px;padding:14px;
+              display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div class="field">
+                <label>Part Number column</label>
+                <select id="col-pn"></select>
+              </div>
+              <div class="field">
+                <label>Quantity column</label>
+                <select id="col-qty"></select>
+              </div>
+              <div class="field">
+                <label>Description column (optional)</label>
+                <select id="col-desc"><option value="">— skip —</option></select>
+              </div>
+              <div class="field">
+                <label>Header row number</label>
+                <input id="hdr-row" type="number" value="1" min="1" max="20">
+              </div>
+            </div>
+            <button class="btn" style="margin-top:10px;width:100%"
+              onclick="parseWithMapping()">
+              Parse Challan →
+            </button>
+          </div>
+
+          <!-- Preview -->
+          <div id="preview-section" style="display:none;margin-top:14px">
+            <div class="card-hdr"
+              style="padding:10px 14px;border-radius:4px 4px 0 0;
+              border:1px solid var(--border);border-bottom:none;
+              background:var(--surface)">
+              <div class="card-title">PREVIEW</div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <div class="mono" id="preview-count">—</div>
+                <button class="btn btn-ghost"
+                  style="font-size:10px;padding:3px 8px"
+                  onclick="clearFile()">✕ Clear</button>
+              </div>
+            </div>
+            <div id="preview-wrap"
+              style="border:1px solid var(--border);border-top:none;
+              border-radius:0 0 4px 4px">
+              <table style="width:100%">
+                <thead><tr>
+                  <th>#</th><th>Part Number</th>
+                  <th>Description</th>
+                  <th style="text-align:right">Qty</th>
+                  <th style="text-align:center">In System</th>
+                </tr></thead>
+                <tbody id="preview-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Manual entry -->
+        <div id="manual-section" style="display:none">
+          <div id="manual-lines"></div>
+          <button class="btn btn-ghost" style="width:100%;margin-top:4px"
+            onclick="addManualLine()">
+            + Add Part
+          </button>
+          <div style="margin-top:10px;padding:10px;
+            background:var(--bg);border-radius:4px;
+            border:1px solid var(--border)">
+            <div class="mono" style="font-size:10px;margin-bottom:6px">
+              QUICK SCAN — scanner auto-fills part number
+            </div>
+            <div style="font-size:11px;color:var(--muted);line-height:1.6">
+              Use your TVS BS-i201s to scan a box barcode —
+              it fills the part number field automatically.
+              Then type the invoice qty.
+            </div>
+          </div>
+        </div>
+
+        <!-- Parsed lines (both modes share this) -->
+        <div style="margin-top:18px;display:flex;
+          justify-content:space-between;align-items:center">
+          <button class="btn btn-ghost" onclick="step2Back()">
+            ← Back
+          </button>
+          <button class="btn" id="step2-next"
+            onclick="step2Next()" disabled>
+            Review & Create GRN →
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 3 — Review -->
+    <div id="step3-card" class="card" style="display:none">
+      <div class="card-hdr">
+        <div class="card-title">STEP 3 — REVIEW & CREATE</div>
+        <div class="mono" id="review-count">— parts</div>
+      </div>
+      <div class="card-body">
+        <!-- Summary -->
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);
+          gap:10px;margin-bottom:16px">
+          <div class="stat-card" style="padding:10px 14px">
+            <div class="stat-val" id="rev-invoice" style="font-size:14px">—</div>
+            <div class="stat-lbl">Invoice number</div>
+          </div>
+          <div class="stat-card" style="padding:10px 14px">
+            <div class="stat-val stat-accent" id="rev-lines"
+              style="font-size:22px">—</div>
+            <div class="stat-lbl">Line items</div>
+          </div>
+          <div class="stat-card" style="padding:10px 14px">
+            <div class="stat-val" id="rev-qty" style="font-size:22px">—</div>
+            <div class="stat-lbl">Total pieces</div>
+          </div>
+        </div>
+
+        <!-- Final line table -->
+        <div style="overflow-y:auto;max-height:300px;
+          border:1px solid var(--border);border-radius:4px;
+          margin-bottom:16px">
+          <table style="width:100%">
+            <thead><tr>
+              <th>#</th><th>Part No</th><th>Part Name</th>
+              <th style="text-align:right">Inv Qty</th>
+            </tr></thead>
+            <tbody id="review-body"></tbody>
+          </table>
+        </div>
+
+        <!-- Warning -->
+        <div id="rev-warning" style="display:none;
+          background:rgba(249,115,22,.08);border:1px solid
+          rgba(249,115,22,.25);border-radius:4px;padding:10px 14px;
+          margin-bottom:14px;font-size:12px;color:var(--orange)">
+        </div>
+
+        <div style="display:flex;justify-content:space-between;
+          align-items:center;gap:10px">
+          <button class="btn btn-ghost" onclick="step3Back()">
+            ← Back
+          </button>
+          <button class="btn" id="create-grn-btn"
+            onclick="createGrnFromDashboard()"
+            style="flex:1;max-width:300px;padding:12px">
+            ✓ CREATE GRN — PICKERS START NOW
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /panel-inner -->
+</div><!-- /p-new-delivery -->
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+  if (typeof pdfjsLib !== 'undefined') {
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+</script>
+<script>
+// ══ NEW DELIVERY STATE ════════════════════════════════════════
+let deliveryLines  = [];   // [{part_no, part_name, invoiced_qty}]
+let rawWorkbook    = null; // XLSX workbook
+let rawSheetData   = [];   // raw 2D array from sheet
+let currentMethod  = 'excel';
+let manualLineId   = 0;
+
+function initDelivery() {
+  // Set today's date
+  const today = new Date().toISOString().slice(0, 10);
+  g('d-date').value = today;
+}
+
+function resetDelivery() {
+  deliveryLines = []; rawWorkbook = null; rawSheetData = [];
+  manualLineId  = 0;
+  g('delivery-success').style.display = 'none';
+  g('step1-card').style.display   = 'block';
+  g('step2-card').style.display   = 'none';
+  g('step3-card').style.display   = 'none';
+  g('d-invoice').value = '';
+  g('d-notes').value   = '';
+  g('preview-section').style.display = 'none';
+  g('col-mapper').style.display       = 'none';
+  clearFile();
+  setStep(1);
+  setMethod('excel');
+}
+
+// ── Step navigation ───────────────────────────────────────────
+function setStep(n) {
+  [1,2,3].forEach(i => {
+    const el = g('stp-' + i);
+    el.className = 'step ' + (i < n ? 'done' : i === n ? 'active' : '');
+  });
+}
+
+function step1Next() {
+  const inv = g('d-invoice').value.trim();
+  if (!inv) { toast('Enter invoice number'); return; }
+  g('step1-card').style.display = 'none';
+  g('step2-card').style.display = 'block';
+  setStep(2);
+  // Setup wedge scanner for manual mode
+  setupWedge();
+}
+
+function step2Back() {
+  g('step2-card').style.display = 'none';
+  g('step1-card').style.display = 'block';
+  setStep(1);
+}
+
+function step2Next() {
+  if (!deliveryLines.length) { toast('Add at least one part'); return; }
+  g('step2-card').style.display = 'none';
+  g('step3-card').style.display = 'block';
+  setStep(3);
+  renderReview();
+}
+
+function step3Back() {
+  g('step3-card').style.display = 'none';
+  g('step2-card').style.display = 'block';
+  setStep(2);
+}
+
+// ── Method toggle ─────────────────────────────────────────────
+function setMethod(m) {
+  currentMethod = m;
+  g('excel-section').style.display  = m === 'excel'  ? 'block' : 'none';
+  g('manual-section').style.display = m === 'manual' ? 'block' : 'none';
+  g('method-excel').className  = 'btn' + (m === 'excel'  ? '' : ' btn-ghost');
+  g('method-manual').className = 'btn' + (m === 'manual' ? '' : ' btn-ghost');
+  if (m === 'manual' && g('manual-lines').children.length === 0) {
+    addManualLine();
+  }
+  syncStep2Next();
+}
+
+// ── Excel upload ──────────────────────────────────────────────
+function onChallaDrop(event) {
+  event.preventDefault();
+  g('challan-dz').classList.remove('ov');
+  const file = event.dataTransfer.files[0];
+  if (!file) return;
+  if (file.name.toLowerCase().endsWith('.pdf')) {
+    gq_parsePdfForDelivery(file);
+    return;
+  }
+  processFile(file);
+}
+
+function onChallanFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.name.toLowerCase().endsWith('.pdf')) {
+    gq_parsePdfForDelivery(file);
+    return;
+  }
+  processFile(file);
+}
+
+async function gq_parsePdfForDelivery(file) {
+  if (typeof pdfjsLib === 'undefined') {
+    toast('PDF library not loaded — refresh page'); return;
+  }
+  g('dz-icon').textContent  = '📄';
+  g('dz-title').textContent = 'Reading PDF…';
+  g('challan-dz').classList.add('has-file');
+  try {
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({data: buf}).promise;
+    const PART_RE = /^[0-9A-Z]{8,16}S$/;
+    const allLines = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const tc = await page.getTextContent();
+      const vp = page.getViewport({scale:1});
+      const items = tc.items.map(it => ({
+        text: it.str.trim(),
+        x: Math.round(it.transform[4]),
+        y: Math.round(vp.height - it.transform[5])
+      })).filter(it => it.text);
+      items.sort((a,b) => a.y !== b.y ? a.y - b.y : a.x - b.x);
+      let cur = [], lastY = -9999;
+      items.forEach(it => {
+        if (Math.abs(it.y - lastY) > 6) {
+          if (cur.length) allLines.push(cur.map(i=>i.text).join(' '));
+          cur = [it]; lastY = it.y;
+        } else cur.push(it);
+      });
+      if (cur.length) allLines.push(cur.map(i=>i.text).join(' '));
+    }
+    const fullText = allLines.join('\n');
+    // Extract invoice number
+    const invMatch = fullText.match(/Invoice\s*No\.?\s*[:\-]?\s*([A-Z0-9\/\-]{5,30})/i);
+    if (invMatch && !g('d-invoice').value.trim()) {
+      g('d-invoice').value = invMatch[1].trim();
+    }
+    // Parse part rows
+    deliveryLines = [];
+    allLines.forEach(ln => {
+      const tokens = ln.trim().split(/\s+/);
+      const pnIdx = tokens.findIndex(t => PART_RE.test(t));
+      if (pnIdx < 0) return;
+      const pn = tokens[pnIdx];
+      // Find invoice qty — first number after part number, skip HSN (7-8 digits)
+      let qty = 0;
+      for (let k = pnIdx + 1; k < tokens.length; k++) {
+        const n = parseFloat(tokens[k].replace(/,/g,''));
+        if (!isNaN(n) && n > 0) {
+          if (n > 999999) continue; // skip HSN
+          qty = n; break;
+        }
+      }
+      if (qty > 0) deliveryLines.push({part_no: pn, part_name: '', invoiced_qty: qty});
+    });
+    if (!deliveryLines.length) {
+      toast('Could not parse lines from PDF — try Excel');
+      g('dz-title').textContent = 'PDF parse failed — use Excel';
+      return;
+    }
+    g('dz-icon').textContent  = '📋';
+    g('dz-title').textContent = file.name + ' (' + deliveryLines.length + ' lines from PDF)';
+    g('line-count-badge').textContent = deliveryLines.length + ' lines';
+    renderPreview(deliveryLines);
+    g('col-mapper').style.display = 'none';
+    g('preview-section').style.display = 'block';
+    syncStep2Next();
+    toast('✓ ' + deliveryLines.length + ' lines from PDF');
+  } catch(e) {
+    toast('PDF error: ' + e.message);
+    g('dz-title').textContent = 'PDF error — try Excel';
+  }
+}
+
+function processFile(file) {
+  const dz = g('challan-dz');
+  g('dz-icon').textContent   = '📊';
+  g('dz-title').textContent  = file.name;
+  g('dz-sub').textContent    = 'Reading…';
+  dz.classList.add('has-file');
+
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      rawWorkbook = XLSX.read(e.target.result, {type:'array'});
+      const ws   = rawWorkbook.Sheets[rawWorkbook.SheetNames[0]];
+      rawSheetData = XLSX.utils.sheet_to_json(ws,
+          {header:1, defval:''});
+
+      // Try auto-detect columns
+      const cols   = autoDetectColumns(rawSheetData);
+      const hdrRow = cols.headerRow;
+      const headers = rawSheetData[hdrRow] || [];
+
+      // Populate column selectors
+      ['col-pn','col-qty','col-desc'].forEach(id => {
+        const sel = g(id);
+        sel.innerHTML = (id === 'col-desc'
+          ? '<option value="">— skip —</option>' : '') +
+          headers.map((h,i) =>
+            `<option value="${i}">${h || 'Col '+(i+1)}</option>`
+          ).join('');
+      });
+
+      // Pre-select detected columns
+      if (cols.pn  >= 0) g('col-pn').value  = cols.pn;
+      if (cols.qty >= 0) g('col-qty').value  = cols.qty;
+      if (cols.desc >= 0) g('col-desc').value = cols.desc;
+      g('hdr-row').value = hdrRow + 1;
+
+      const dataRows = rawSheetData.length - hdrRow - 1;
+      g('mapper-rows').textContent = `~${dataRows} rows detected`;
+      g('col-mapper').style.display = 'block';
+      g('dz-sub').textContent = `${file.name} loaded — map columns below`;
+
+    } catch(e) {
+      toast('File error: ' + e.message);
+      g('dz-sub').textContent = 'Error reading file';
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function autoDetectColumns(data) {
+  // Scan rows 0..8 for header row containing "part" or "qty"
+  let headerRow = 0;
+  for (let i = 0; i < Math.min(data.length, 9); i++) {
+    const row = data[i].map(c => String(c||'').toLowerCase());
+    const hasPart = row.some(c => c.includes('part') || c.includes('item'));
+    const hasQty  = row.some(c => c.includes('qty') || c.includes('quant'));
+    if (hasPart && hasQty) { headerRow = i; break; }
+  }
+  const headers = data[headerRow].map(c => String(c||'').toLowerCase());
+  const idx = key => {
+    let i = headers.findIndex(h => h.includes(key));
+    return i;
+  };
+  return {
+    headerRow,
+    pn:   idx('part') >= 0 ? idx('part') : idx('item'),
+    qty:  idx('qty')  >= 0 ? idx('qty')  : idx('quant'),
+    desc: idx('desc') >= 0 ? idx('desc') : idx('name'),
+  };
+}
+
+function parseWithMapping() {
+  const pnCol   = parseInt(g('col-pn').value);
+  const qtyCol  = parseInt(g('col-qty').value);
+  const descCol = g('col-desc').value !== '' ? parseInt(g('col-desc').value) : -1;
+  const hdrRow  = parseInt(g('hdr-row').value) - 1;
+
+  if (isNaN(pnCol) || isNaN(qtyCol)) {
+    toast('Select part number and qty columns'); return;
+  }
+
+  const lines = [];
+  for (let i = hdrRow + 1; i < rawSheetData.length; i++) {
+    const row = rawSheetData[i];
+    const pn  = String(row[pnCol] || '').trim().toUpperCase();
+    const qty = parseFloat(String(row[qtyCol] || '0')
+        .replace(/,/g,'').trim());
+    if (!pn || isNaN(qty) || qty <= 0) continue;
+    if (!/^[A-Z0-9]/.test(pn)) continue;  // skip header-like rows
+    const desc = descCol >= 0
+      ? String(row[descCol] || '').trim() : '';
+    lines.push({ part_no: pn, part_name: desc, invoiced_qty: qty });
+  }
+
+  if (!lines.length) {
+    toast('No valid rows found — check column mapping'); return;
+  }
+
+  deliveryLines = lines;
+  renderPreview(lines);
+  g('col-mapper').style.display    = 'none';
+  g('preview-section').style.display = 'block';
+  syncStep2Next();
+  toast(`✓ ${lines.length} parts loaded`);
+}
+
+async function renderPreview(lines) {
+  g('preview-count').textContent = `${lines.length} lines`;
+  g('line-count-badge').textContent = `${lines.length} lines`;
+
+  // Check which part numbers exist in system
+  const pns = lines.map(l => l.part_no);
+  let known = new Set();
+  try {
+    // Batch check in groups of 50
+    for (let i = 0; i < pns.length; i += 50) {
+      const batch = pns.slice(i, i+50);
+      const rows  = await sb(
+        `/rest/v1/parts_master?select=part_no&part_no=in.(${
+          batch.map(p => `"${p}"`).join(',')
+        })`);
+      (rows||[]).forEach(r => known.add(r.part_no));
+    }
+  } catch(_) {}
+
+  g('preview-body').innerHTML = lines.map((l, i) => {
+    const inSys = known.has(l.part_no);
+    return `<tr>
+      <td class="mono" style="color:var(--muted)">${i+1}</td>
+      <td class="mono-y">${l.part_no}</td>
+      <td style="color:var(--muted)">${l.part_name || '—'}</td>
+      <td style="text-align:right;font-family:var(--font);
+        font-weight:700;color:var(--y)">${l.invoiced_qty}</td>
+      <td style="text-align:center">
+        ${inSys
+          ? '<span class="badge badge-g">✓ Found</span>'
+          : '<span class="badge badge-r">Not in master</span>'}
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function clearFile() {
+  rawWorkbook = null; rawSheetData = [];
+  deliveryLines = [];
+  g('challan-dz').classList.remove('has-file');
+  g('dz-icon').textContent  = '📄';
+  g('dz-title').textContent = 'Drop challan Excel here';
+  g('dz-sub').textContent   = '.xlsx · .xls · .csv — we will auto-detect columns';
+  g('col-mapper').style.display      = 'none';
+  g('preview-section').style.display = 'none';
+  g('line-count-badge').textContent  = '0 lines';
+  syncStep2Next();
+}
+
+// ── Manual entry ──────────────────────────────────────────────
+// Wedge scanner support for manual mode
+let wedgeBuf = '', wedgeTimer = null;
+function setupWedge() {
+  document.addEventListener('keydown', wedgeKey);
+}
+function wedgeKey(e) {
+  if (e.target.tagName === 'INPUT' ||
+      e.target.tagName === 'SELECT') return;
+  if (e.key === 'Enter') {
+    if (wedgeBuf.length > 3) onWedgeScan(wedgeBuf);
+    wedgeBuf = ''; clearTimeout(wedgeTimer); return;
+  }
+  if (e.key.length === 1) {
+    wedgeBuf += e.key;
+    clearTimeout(wedgeTimer);
+    wedgeTimer = setTimeout(() => { wedgeBuf = ''; }, 300);
+  }
+}
+function onWedgeScan(raw) {
+  // Parse Hero barcode
+  let pn = raw.trim().toUpperCase();
+  if (raw.includes('/')) {
+    const parts = raw.split('/');
+    if (parts.length >= 4) pn = parts[3].trim().toUpperCase();
+  }
+  if (!pn) return;
+  // Fill last empty part number input
+  const inputs = g('manual-lines').querySelectorAll('.ml-pn');
+  let filled = false;
+  for (let i = inputs.length - 1; i >= 0; i--) {
+    if (!inputs[i].value) {
+      inputs[i].value = pn;
+      inputs[i].nextElementSibling?.focus();
+      filled = true; break;
+    }
+  }
+  if (!filled) addManualLine(pn);
+  toast('Scanned: ' + pn);
+}
+
+function addManualLine(prefillPn = '') {
+  const id = ++manualLineId;
+  const div = document.createElement('div');
+  div.className = 'manual-line-row';
+  div.id = 'ml-' + id;
+  div.innerHTML = `
+    <div class="field">
+      <label>Part Number</label>
+      <input class="ml-pn" type="text" placeholder="Part no or scan box"
+        style="text-transform:uppercase;font-family:var(--font)"
+        value="${prefillPn}"
+        oninput="this.value=this.value.toUpperCase();syncManualLines()">
+    </div>
+    <div class="field">
+      <label>Invoice Qty</label>
+      <input class="ml-qty" type="number" min="1" placeholder="0"
+        style="font-family:var(--font);text-align:right"
+        oninput="syncManualLines()">
+    </div>
+    <button onclick="removeManualLine(${id})"
+      style="background:none;border:1px solid var(--border);
+      border-radius:4px;color:var(--muted);cursor:pointer;
+      font-size:16px;height:36px;margin-top:22px;
+      transition:color .12s"
+      onmouseover="this.style.color='var(--red)'"
+      onmouseout="this.style.color='var(--muted)'">✕</button>`;
+  g('manual-lines').appendChild(div);
+  div.querySelector('.ml-pn').focus();
+}
+
+function removeManualLine(id) {
+  const el = g('ml-' + id);
+  if (el) el.remove();
+  syncManualLines();
+}
+
+function syncManualLines() {
+  if (currentMethod !== 'manual') return;
+  const rows = g('manual-lines').querySelectorAll('.manual-line-row');
+  const lines = [];
+  rows.forEach(row => {
+    const pn  = row.querySelector('.ml-pn')?.value.trim().toUpperCase();
+    const qty = parseFloat(row.querySelector('.ml-qty')?.value);
+    if (pn && !isNaN(qty) && qty > 0) {
+      lines.push({part_no: pn, part_name: '', invoiced_qty: qty});
+    }
+  });
+  deliveryLines = lines;
+  g('line-count-badge').textContent = `${lines.length} lines`;
+  syncStep2Next();
+}
+
+function syncStep2Next() {
+  const btn = g('step2-next');
+  btn.disabled = deliveryLines.length === 0;
+}
+
+// ── Review ────────────────────────────────────────────────────
+function renderReview() {
+  const inv = g('d-invoice').value.trim();
+  const totalQty = deliveryLines.reduce((s,l) => s+l.invoiced_qty, 0);
+  g('rev-invoice').textContent = inv;
+  g('rev-lines').textContent   = deliveryLines.length;
+  g('rev-qty').textContent     = totalQty.toLocaleString('en-IN');
+  g('review-count').textContent = `${deliveryLines.length} parts`;
+
+  // Warn if any part not in master
+  const warn = g('rev-warning');
+  warn.style.display = 'none';
+
+  g('review-body').innerHTML = deliveryLines.map((l,i) => `
+    <tr>
+      <td class="mono" style="color:var(--muted)">${i+1}</td>
+      <td class="mono-y">${l.part_no}</td>
+      <td style="color:var(--muted)">${l.part_name || '—'}</td>
+      <td style="text-align:right;font-family:var(--font);
+        font-weight:700;color:var(--y)">${l.invoiced_qty}</td>
+    </tr>`).join('');
+}
+
+// ── CREATE GRN ────────────────────────────────────────────────
+async function createGrnFromDashboard() {
+  const btn = g('create-grn-btn');
+  btn.textContent = 'Creating…';
+  btn.disabled    = true;
+
+  try {
+    const inv      = g('d-invoice').value.trim().toUpperCase();
+    const dateVal  = g('d-date').value || null;
+    const supplier = g('d-supplier').value.trim() || 'Hero MotoCorp';
+    const notes    = g('d-notes').value.trim() || null;
+
+    // 1. Insert GRN header (grn_number auto-filled by DB trigger)
+    const hdr = await sb('/rest/v1/grn_headers', {
+      method:  'POST',
+      headers: {...H(), Prefer: 'return=representation'},
+      body: JSON.stringify({
+        invoice_number: inv,
+        invoice_date:   dateVal,
+        supplier:       supplier,
+        notes:          notes,
+      }),
+    });
+    const grn = Array.isArray(hdr) ? hdr[0] : hdr;
+    if (!grn?.id) throw new Error('GRN header creation failed');
+
+    // 2. Fetch part names from parts_master for lines missing them
+    const pns = [...new Set(deliveryLines.map(l => l.part_no))];
+    let nameMap = {};
+    for (let i = 0; i < pns.length; i += 50) {
+      const batch = pns.slice(i, i+50);
+      const rows  = await sb(
+        `/rest/v1/parts_master?select=part_no,b_parts_name,` +
+        `market_name,official_desc&part_no=in.(${
+          batch.map(p => `"${p}"`).join(',')
+        })`);
+      (rows||[]).forEach(r => {
+        nameMap[r.part_no] =
+          r.b_parts_name || r.market_name || r.official_desc || '';
+      });
+    }
+
+    // 3. Insert all GRN lines
+    const linePayload = deliveryLines.map(l => ({
+      grn_id:       grn.id,
+      part_no:      l.part_no,
+      part_name:    l.part_name || nameMap[l.part_no] || '',
+      invoiced_qty: l.invoiced_qty,
+    }));
+
+    // Insert in batches of 100
+    for (let i = 0; i < linePayload.length; i += 100) {
+      await sb('/rest/v1/grn_lines', {
+        method:  'POST',
+        headers: {...H(), Prefer: 'return=minimal'},
+        body: JSON.stringify(linePayload.slice(i, i+100)),
+      });
+    }
+
+    // 4. Show success
+    g('step3-card').style.display  = 'none';
+    g('delivery-success').style.display = 'block';
+    g('success-grn-no').textContent = grn.grn_number || grn.id.slice(-8).toUpperCase();
+    toast('✓ GRN created — pickers can start now');
+    // Refresh GRN tab in background
+    setTimeout(refreshGrn, 500);
+
+  } catch(e) {
+    toast('Error: ' + e.message);
+    btn.textContent = '✓ CREATE GRN — PICKERS START NOW';
+    btn.disabled    = false;
+  }
+}
+</script>
+
+<!-- ══ PICK LISTS PANEL ════════════════════════════════════════ -->
+<style>
+/* Pick step indicator */
+.pk-steps{display:flex;align-items:center;gap:0;margin-bottom:20px}
+.pk-step{display:flex;align-items:center;gap:8px;font-size:11px;font-family:var(--font)}
+.pk-step-num{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;
+  justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;
+  background:var(--border);color:var(--muted);transition:background .2s,color .2s}
+.pk-step.done .pk-step-num{background:var(--green);color:#000}
+.pk-step.active .pk-step-num{background:var(--y);color:#000}
+.pk-step-label{color:var(--muted)}
+.pk-step.active .pk-step-label{color:var(--txt)}
+.pk-step.done .pk-step-label{color:var(--green)}
+.pk-step-line{flex:1;height:1px;background:var(--border);margin:0 10px}
+/* Pick status badges */
+.pick-status-badge{display:inline-block;padding:2px 8px;border-radius:12px;
+  font-size:10px;font-weight:700;font-family:var(--font)}
+.pick-open{background:rgba(245,200,0,.12);color:var(--y)}
+.pick-inprog{background:rgba(249,115,22,.12);color:var(--orange)}
+.pick-done{background:rgba(34,197,94,.12);color:var(--green)}
+/* Method toggle buttons */
+.method-btn{background:none;border:1px solid var(--border);border-radius:4px;
+  color:var(--muted);font-family:var(--font);font-size:12px;font-weight:600;
+  padding:8px 14px;cursor:pointer;transition:all .12s;flex:1}
+.method-btn.active{background:var(--y);border-color:var(--y);color:#000}
+.method-btn:not(.active):hover{border-color:var(--y);color:var(--y)}
+/* Manual pick line row */
+.pk-manual-row{display:grid;grid-template-columns:1fr 90px 110px 32px;
+  gap:8px;align-items:center;margin-bottom:8px}
+</style>
+
+<div class="panel" id="p-pick">
+  <div class="panel-hdr">
+    <div class="panel-title">PICK LISTS — OUT</div>
+    <div class="panel-sub" id="pick-sub">Active orders to fulfil</div>
+    <button class="btn btn-ghost" style="margin-left:12px"
+      onclick="refreshPickLists()">↺ Refresh</button>
+  </div>
+  <div class="panel-inner">
+
+    <!-- SECTION A: Create pick list -->
+    <div class="card">
+      <div class="card-hdr" style="cursor:pointer" onclick="pkToggleCreate()">
+        <div class="card-title">CREATE PICK LIST</div>
+        <button class="btn" id="pk-new-btn"
+          style="pointer-events:none;font-size:11px">+ New Pick List</button>
+      </div>
+
+      <div id="pk-form-wrap" style="display:none;padding:20px">
+        <!-- Step indicator -->
+        <div class="pk-steps">
+          <div class="pk-step active" id="pks-1">
+            <div class="pk-step-num">1</div>
+            <div class="pk-step-label">Details</div>
+          </div>
+          <div class="pk-step-line"></div>
+          <div class="pk-step" id="pks-2">
+            <div class="pk-step-num">2</div>
+            <div class="pk-step-label">Upload Parts</div>
+          </div>
+          <div class="pk-step-line"></div>
+          <div class="pk-step" id="pks-3">
+            <div class="pk-step-num">3</div>
+            <div class="pk-step-label">Review &amp; Create</div>
+          </div>
+        </div>
+
+        <!-- Step 1: Details -->
+        <div id="pk-s1">
+          <div class="field-row">
+            <div class="field">
+              <label>Pick List No *</label>
+              <input id="pk-no" type="text" placeholder="e.g. 2-1JUFQIYT"
+                style="text-transform:uppercase">
+            </div>
+            <div class="field">
+              <label>Order No</label>
+              <input id="pk-order" type="text" placeholder="DMS order ref">
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label>Party Name</label>
+              <input id="pk-party" type="text"
+                placeholder="Customer / dealer name">
+            </div>
+            <div class="field">
+              <label>Party Code</label>
+              <input id="pk-code" type="text" placeholder="Customer code">
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:4px">
+            <button class="btn btn-ghost" onclick="pkToggleCreate()">Cancel</button>
+            <button class="btn" onclick="pkStep2()">NEXT →</button>
+          </div>
+        </div>
+
+        <!-- Step 2: Upload -->
+        <div id="pk-s2" style="display:none">
+          <div style="display:flex;gap:8px;margin-bottom:16px">
+            <button class="method-btn active" id="pkm-pdf"
+              onclick="pkSetMethod('pdf')">📄 PDF Upload</button>
+            <button class="method-btn" id="pkm-excel"
+              onclick="pkSetMethod('excel')">📊 Excel Upload</button>
+            <button class="method-btn" id="pkm-manual"
+              onclick="pkSetMethod('manual')">✏️ Manual</button>
+          </div>
+
+          <!-- PDF zone -->
+          <div id="pk-pdf-zone">
+            <div class="dz" id="pk-pdf-dz"
+              ondragover="event.preventDefault();this.classList.add('ov')"
+              ondragleave="this.classList.remove('ov')"
+              ondrop="event.preventDefault();this.classList.remove('ov');
+                pkHandlePdf(event.dataTransfer.files[0])">
+              <input type="file" accept=".pdf"
+                style="position:absolute;top:0;left:0;width:100%;height:100%;
+                  opacity:0;cursor:pointer;z-index:2"
+                onchange="pkHandlePdf(this.files[0])">
+              <div class="dz-icon">📄</div>
+              <div class="dz-title" id="pk-pdf-dz-title">
+                Drop Hero DMS pick list PDF here
+              </div>
+              <div class="dz-sub">.pdf only — auto-fills Part No, Bin, Order Qty</div>
+            </div>
+          </div>
+
+          <!-- Excel zone -->
+          <div id="pk-excel-zone" style="display:none">
+            <div class="dz" id="pk-xl-dz"
+              ondragover="event.preventDefault();this.classList.add('ov')"
+              ondragleave="this.classList.remove('ov')"
+              ondrop="event.preventDefault();this.classList.remove('ov');
+                pkHandleExcel(event.dataTransfer.files[0])">
+              <input type="file" accept=".xlsx,.xls,.csv,.pdf"
+                style="position:absolute;top:0;left:0;width:100%;height:100%;
+                  opacity:0;cursor:pointer;z-index:2"
+                onchange="pkHandleExcel(this.files[0])">
+              <div class="dz-icon">📊</div>
+              <div class="dz-title" id="pk-xl-dz-title">
+                Drop pick list Excel here
+              </div>
+              <div class="dz-sub">
+                .xlsx · .xls · .csv — Part No + Qty columns auto-detected
+              </div>
+            </div>
+          </div>
+
+          <!-- Manual zone -->
+          <div id="pk-manual-zone" style="display:none">
+            <div id="pk-manual-lines"></div>
+            <button class="btn btn-ghost" style="width:100%;margin-top:8px"
+              onclick="pkAddManualLine()">+ Add Line</button>
+          </div>
+
+          <!-- Preview table -->
+          <div id="pk-preview" style="display:none;margin-top:16px">
+            <div style="display:flex;justify-content:space-between;align-items:center;
+              padding:8px 12px;background:var(--surface);
+              border:1px solid var(--border);border-radius:4px 4px 0 0">
+              <div class="card-title" id="pk-preview-lbl">PREVIEW</div>
+              <button class="btn btn-ghost" style="font-size:10px;padding:3px 8px"
+                onclick="pkClearPreview()">✕ Clear</button>
+            </div>
+            <div style="overflow-x:auto;max-height:280px;
+              border:1px solid var(--border);border-top:none;
+              border-radius:0 0 4px 4px">
+              <table style="width:100%">
+                <thead><tr>
+                  <th>#</th><th>Part No</th><th>Description</th>
+                  <th>Bin</th><th style="text-align:right">Order Qty</th>
+                </tr></thead>
+                <tbody id="pk-preview-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;margin-top:16px">
+            <button class="btn btn-ghost" onclick="pkGoStep(1)">← Back</button>
+            <button class="btn" id="pk-to-review" onclick="pkStep3()" disabled>
+              NEXT → REVIEW
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 3: Review & Create -->
+        <div id="pk-s3" style="display:none">
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);
+            gap:10px;margin-bottom:16px">
+            <div class="stat-card" style="padding:10px 14px">
+              <div class="stat-val" id="pk-rev-no"
+                style="font-size:13px;word-break:break-all">—</div>
+              <div class="stat-lbl">Pick List No</div>
+            </div>
+            <div class="stat-card" style="padding:10px 14px">
+              <div class="stat-val stat-accent" id="pk-rev-party"
+                style="font-size:13px;word-break:break-all">—</div>
+              <div class="stat-lbl">Party</div>
+            </div>
+            <div class="stat-card" style="padding:10px 14px">
+              <div style="display:flex;gap:16px">
+                <div>
+                  <div class="stat-val" id="pk-rev-lines"
+                    style="font-size:22px">—</div>
+                  <div class="stat-lbl">Lines</div>
+                </div>
+                <div>
+                  <div class="stat-val" id="pk-rev-qty"
+                    style="font-size:22px">—</div>
+                  <div class="stat-lbl">Pieces</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style="overflow-y:auto;max-height:280px;
+            border:1px solid var(--border);border-radius:4px;margin-bottom:16px">
+            <table style="width:100%">
+              <thead><tr>
+                <th>#</th><th>Part No</th><th>Description</th>
+                <th>Bin</th><th style="text-align:right">Order Qty</th>
+              </tr></thead>
+              <tbody id="pk-review-body"></tbody>
+            </table>
+          </div>
+
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost" onclick="pkGoStep(2)">← Back</button>
+            <button class="btn" id="pk-create-btn"
+              onclick="doCreatePickList()" style="flex:1;padding:12px">
+              ✓ CREATE — PICKERS SEE IT NOW
+            </button>
+          </div>
+          <div id="pk-success" style="display:none;margin-top:16px;
+            background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.25);
+            border-radius:6px;padding:16px;text-align:center">
+            <div class="success-title">✓ Pick List Created!</div>
+            <div class="success-grn" id="pk-success-no">—</div>
+            <div class="success-sub">Pickers can see it immediately on their devices</div>
+            <button class="btn" style="margin-top:12px"
+              onclick="pkReset();pkToggleCreate()">+ New Pick List</button>
+          </div>
+        </div>
+
+      </div><!-- /pk-form-wrap -->
+    </div><!-- /create card -->
+
+    <!-- SECTION B: Active pick lists -->
+    <div class="card" style="flex:1;min-height:0;display:flex;flex-direction:column">
+      <div class="card-hdr">
+        <div class="card-title">ACTIVE PICK LISTS</div>
+        <div class="mono" id="pick-count-lbl">—</div>
+      </div>
+      <div style="overflow-y:auto;flex:1;min-height:0">
+        <table>
+          <thead><tr>
+            <th>Pick List No</th><th>Party</th><th>Order No</th>
+            <th>Status</th><th>Progress</th>
+            <th style="text-align:right">Lines</th><th>Created</th>
+          </tr></thead>
+          <tbody id="pick-list-body">
+            <tr><td colspan="7" style="text-align:center;padding:24px;
+              color:var(--muted)"><span class="spin"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══ AUDIT PANEL ═════════════════════════════════════════════ -->
+<style>
+.audit-section{margin-bottom:20px}
+.audit-diff-short{color:var(--red)}
+.audit-diff-excess{color:var(--orange)}
+.audit-diff-match{color:var(--green)}
+</style>
+
+<div class="panel" id="p-audit">
+  <div class="panel-hdr">
+    <div class="panel-title">AUDIT — STOCK COUNT</div>
+    <div class="panel-sub">Upload scanner Excel → see part counts instantly</div>
+  </div>
+  <div class="panel-inner">
+
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">HOW TO SCAN FOR AUDIT</div>
+      </div>
+      <div class="card-body" style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
+        <div style="background:var(--bg);border-radius:4px;padding:12px;border:1px solid var(--border)">
+          <div style="font-family:var(--font);font-size:18px;font-weight:700;color:var(--y);margin-bottom:4px">1</div>
+          <div style="font-size:12px;color:var(--muted)">Connect Honeywell to any PC via USB</div>
+        </div>
+        <div style="background:var(--bg);border-radius:4px;padding:12px;border:1px solid var(--border)">
+          <div style="font-family:var(--font);font-size:18px;font-weight:700;color:var(--y);margin-bottom:4px">2</div>
+          <div style="font-size:12px;color:var(--muted)">Open Excel → click on cell A1</div>
+        </div>
+        <div style="background:var(--bg);border-radius:4px;padding:12px;border:1px solid var(--border)">
+          <div style="font-family:var(--font);font-size:18px;font-weight:700;color:var(--y);margin-bottom:4px">3</div>
+          <div style="font-size:12px;color:var(--muted)">Scan each box QR — scanner types + Enter automatically</div>
+        </div>
+        <div style="background:var(--bg);border-radius:4px;padding:12px;border:1px solid var(--border)">
+          <div style="font-family:var(--font);font-size:18px;font-weight:700;color:var(--y);margin-bottom:4px">4</div>
+          <div style="font-size:12px;color:var(--muted)">Save file → upload here</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">UPLOAD SCANNED EXCEL</div>
+        <div class="mono" id="audit-summary-lbl" style="color:var(--green)"></div>
+      </div>
+      <div class="card-body">
+        <div class="dz" id="audit-dz"
+          ondragover="event.preventDefault();this.classList.add('ov')"
+          ondragleave="this.classList.remove('ov')"
+          ondrop="event.preventDefault();this.classList.remove('ov');handleAuditFile(event.dataTransfer.files[0])">
+          <input type="file" accept=".xlsx,.xls,.csv"
+            style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:2"
+            onchange="handleAuditFile(this.files[0])">
+          <div class="dz-icon" id="audit-dz-icon">📊</div>
+          <div class="dz-title" id="audit-dz-title">Drop scanner Excel here or click to browse</div>
+          <div class="dz-sub">.xlsx · .xls · .csv — each row should contain one Hero QR code</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="audit-results-card" style="display:none">
+      <div class="card-hdr">
+        <div class="card-title" id="audit-results-title">SCAN RESULTS</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="mono" id="audit-dupe-info" style="color:var(--orange)"></span>
+          <button class="btn btn-ghost" onclick="exportAuditCsv()">↓ CSV</button>
+          <button class="btn btn-ghost" onclick="exportAuditExcel()">↓ Excel</button>
+          <button class="btn btn-ghost" onclick="exportAuditPdf()">↓ PDF</button>
+          <button class="btn" onclick="saveAuditToSession()">Save to Session</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr>
+            <th style="width:40px">Sr.</th>
+            <th>Part Number</th>
+            <th>Part Name</th>
+            <th style="text-align:right">Qty</th>
+          </tr></thead>
+          <tbody id="audit-results-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="audit-save-section" style="display:none" class="card">
+      <div class="card-hdr"><div class="card-title">SAVE TO AUDIT SESSION</div></div>
+      <div class="card-body" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <select class="inp" id="audit-session-sel" style="flex:1;min-width:200px">
+          <option value="">— Select existing session —</option>
+        </select>
+        <input class="inp" id="audit-new-session-name"
+          placeholder="Or create new session: e.g. Audit April 2026"
+          style="flex:1;min-width:220px">
+        <button class="btn" id="audit-import-btn" onclick="importToAuditSession()">
+          IMPORT TO SESSION
+        </button>
+        <div id="audit-import-result"
+          style="display:none;width:100%;font-size:12px;
+          color:var(--green);font-family:var(--font)"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ══ LIVE DEVICES ══════════════════════════════════════════════
+let devicesTimer = null;
+async function refreshDevices() {
+  if (!token) return;
+  try {
+    const cutoff = new Date(Date.now() - 12*60*60*1000).toISOString();
+    const rows = await sb(
+      `/rest/v1/device_sessions?select=*` +
+      `&last_seen_at=gte.${encodeURIComponent(cutoff)}` +
+      `&order=last_seen_at.desc`);
+    const grid = g('devices-grid');
+    if (!rows || !rows.length) {
+      grid.innerHTML = '<div style="color:var(--muted);font-size:12px;' +
+        'padding:12px">No devices active in past 12h</div>'; return;
+    }
+    const now = Date.now();
+    grid.innerHTML = rows.map(d => {
+      const lastMs = new Date(d.last_seen_at).getTime();
+      const diffMin = (now - lastMs) / 60000;
+      const status = diffMin < 5 ? 'active' : diffMin < 30 ? 'idle' : 'offline';
+      const color  = status==='active' ? 'var(--green)'
+                   : status==='idle'   ? 'var(--orange)' : 'var(--muted)';
+      const ago = diffMin < 1 ? `${Math.round(diffMin*60)}s ago`
+                : diffMin < 60 ? `${Math.floor(diffMin)}m ago`
+                : `${Math.floor(diffMin/60)}h ago`;
+      return `<div style="background:var(--card);border:1px solid var(--border);
+        border-radius:6px;padding:12px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+          <div style="width:8px;height:8px;border-radius:50%;
+            background:${color};flex-shrink:0"></div>
+          <div style="font-weight:700;font-family:var(--font);
+            font-size:13px">${d.device_label||'Unknown'}</div>
+        </div>
+        <div style="font-size:11px;color:var(--muted)">
+          ${d.current_mode||'—'} · ${d.current_task||'—'}
+        </div>
+        <div style="font-size:10px;color:var(--muted);margin-top:4px">
+          ${ago} · ${d.scans_today||0} scans today
+        </div>
+      </div>`;
+    }).join('');
+    g('devices-ts').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN',
+      {hour:'2-digit',minute:'2-digit'});
+  } catch(e) { /* silent */ }
+}
+setInterval(() => { if (token) refreshDevices(); }, 10000);
+
+// ══ PICK LISTS ════════════════════════════════════════════════
+let pickLines       = [];
+let pkCurrentMethod = 'pdf';
+let pkManualId      = 0;
+let pickRawSheetData = [];
+
+function initPick() { refreshPickLists(); }
+
+async function refreshPickLists() {
+  if (!token) return;
+  try {
+    const rows = await sb(
+      '/rest/v1/pick_lists?select=*,pick_list_lines(id,status)' +
+      '&status=neq.DONE&status=neq.CANCELLED' +
+      '&order=created_at.desc');
+    const body = g('pick-list-body');
+    g('pick-count-lbl').textContent = (rows||[]).length + ' active';
+    if (!rows || !rows.length) {
+      body.innerHTML = '<tr><td colspan="7" style="text-align:center;' +
+        'padding:24px;color:var(--muted)">No active pick lists</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.map(pl => {
+      const lines = pl.pick_list_lines || [];
+      const done  = lines.filter(l => l.status === 'COMPLETE').length;
+      const total = lines.length;
+      const pct   = total ? Math.round(done/total*100) : 0;
+      const badge = pl.status === 'IN_PROGRESS'
+        ? `<span class="pick-status-badge pick-inprog">IN PROGRESS</span>`
+        : `<span class="pick-status-badge pick-open">OPEN</span>`;
+      return `<tr>
+        <td class="mono-y" style="font-weight:700">${pl.pick_list_no}</td>
+        <td>${pl.party_name||'—'}</td>
+        <td class="mono" style="color:var(--muted)">${pl.order_no||'—'}</td>
+        <td>${badge}</td>
+        <td style="min-width:120px">
+          <div style="display:flex;align-items:center;gap:6px">
+            <div style="flex:1;height:4px;background:var(--border);
+              border-radius:2px;overflow:hidden">
+              <div style="height:100%;width:${pct}%;
+                background:var(--green);border-radius:2px"></div>
+            </div>
+            <span class="mono" style="font-size:10px">${pct}%</span>
+          </div>
+        </td>
+        <td style="text-align:right;font-family:var(--font)">${total}</td>
+        <td class="mono">${fmtDate(pl.created_at)}</td>
+      </tr>`;
+    }).join('');
+  } catch(e) { toast('Pick error: ' + e.message); }
+}
+
+function pkToggleCreate() {
+  const wrap = g('pk-form-wrap');
+  const open = wrap.style.display !== 'none';
+  if (open) { wrap.style.display = 'none'; }
+  else { pkReset(); wrap.style.display = 'block'; }
+}
+
+function pkReset() {
+  pickLines = []; pickRawSheetData = []; pkManualId = 0;
+  ['pk-no','pk-order','pk-party','pk-code'].forEach(id => {
+    const el = g(id); if (el) el.value = '';
+  });
+  pkClearPreview();
+  if (g('pk-success')) g('pk-success').style.display = 'none';
+  pkGoStep(1);
+  pkSetMethod('pdf');
+}
+
+function pkGoStep(n) {
+  ['pk-s1','pk-s2','pk-s3'].forEach((id, i) => {
+    const el = g(id);
+    if (el) el.style.display = (i+1 === n) ? 'block' : 'none';
+  });
+  [1,2,3].forEach(i => {
+    const el = g('pks-'+i);
+    if (!el) return;
+    el.className = 'pk-step ' + (i < n ? 'done' : i === n ? 'active' : '');
+  });
+}
+
+function pkStep2() {
+  if (!g('pk-no').value.trim()) { toast('Enter pick list number'); return; }
+  pkGoStep(2);
+}
+
+function pkStep3() {
+  if (pkCurrentMethod === 'manual') pkCollectManual();
+  if (!pickLines.length) { toast('Add at least one line'); return; }
+  pkGoStep(3);
+  pkRenderReview();
+}
+
+function pkSetMethod(m) {
+  pkCurrentMethod = m;
+  ['pdf','excel','manual'].forEach(k => {
+    const btn = g('pkm-'+k);
+    if (btn) btn.className = 'method-btn' + (k === m ? ' active' : '');
+  });
+  if (g('pk-pdf-zone'))    g('pk-pdf-zone').style.display    = m==='pdf'    ? 'block' : 'none';
+  if (g('pk-excel-zone'))  g('pk-excel-zone').style.display  = m==='excel'  ? 'block' : 'none';
+  if (g('pk-manual-zone')) g('pk-manual-zone').style.display = m==='manual' ? 'block' : 'none';
+  if (m === 'manual' && g('pk-manual-lines') &&
+      g('pk-manual-lines').children.length === 0) pkAddManualLine();
+  pkSyncReviewBtn();
+}
+
+// ── PDF ────────────────────────────────────────────────────────
+function pkHandlePdf(file) {
+  if (!file) return;
+  if (typeof pdfjsLib === 'undefined') {
+    toast('PDF library not loaded — refresh the page'); return;
+  }
+  const dzTitle = g('pk-pdf-dz-title');
+  const dz      = g('pk-pdf-dz');
+  dzTitle.textContent = 'Reading PDF…';
+  dz.classList.add('has-file');
+
+  file.arrayBuffer().then(buf =>
+    pdfjsLib.getDocument({data: buf}).promise.then(async pdf => {
+      try {
+        const allItems = [];
+        for (let p = 1; p <= pdf.numPages; p++) {
+          const page    = await pdf.getPage(p);
+          const vp      = page.getViewport({scale:1});
+          const content = await page.getTextContent();
+          content.items.forEach(item => {
+            const text = item.str.trim();
+            if (!text) return;
+            allItems.push({
+              text, page: p,
+              x: Math.round(item.transform[4]),
+              y: Math.round(vp.height - item.transform[5]),
+            });
+          });
+        }
+        allItems.sort((a,b) =>
+          a.page !== b.page ? a.page - b.page :
+          a.y    !== b.y    ? a.y - b.y : a.x - b.x);
+
+        const lineGroups = [];
+        let cur = [], lastY = -9999, lastPage = -1;
+        allItems.forEach(item => {
+          if (item.page !== lastPage || Math.abs(item.y - lastY) > 6) {
+            if (cur.length) lineGroups.push([...cur]);
+            cur = [item]; lastY = item.y; lastPage = item.page;
+          } else cur.push(item);
+        });
+        if (cur.length) lineGroups.push(cur);
+
+        const fullText = lineGroups.map(lg =>
+          lg.map(i => i.text).join(' ')).join('\n');
+
+        const plm = fullText.match(/Pick\s*List\s*No\s+([A-Z0-9\-]+)/i);
+        if (plm && !g('pk-no').value) g('pk-no').value = plm[1];
+        const onm = fullText.match(/Order\s*No\s+([A-Z0-9\-]+)/i);
+        if (onm && !g('pk-order').value) g('pk-order').value = onm[1];
+        const nm = fullText.match(/\bName\b\s+([A-Z][A-Z &()\-]+?)(?:\s{3,}|City|Code)/i);
+        if (nm && !g('pk-party').value) g('pk-party').value = nm[1].trim();
+
+        const PART_RE = /^[0-9A-Z]{8,16}$/;
+        const BIN_RE  = /^[A-Z]{2}\d{2,3}-[\dA-Z]+$/;
+        const lines = [];
+        lineGroups.forEach(lg => {
+          const tokens  = lg.map(i => i.text);
+          const pnToken = tokens.find(t => PART_RE.test(t));
+          if (!pnToken) return;
+          const pnIdx    = tokens.indexOf(pnToken);
+          const binToken = tokens.slice(0, pnIdx).find(t => BIN_RE.test(t)) || '';
+          const nums = []; let past = false;
+          tokens.forEach(t => {
+            if (t === pnToken) { past = true; return; }
+            if (past && /^\d+(\.\d+)?$/.test(t)) nums.push(parseFloat(t));
+          });
+          let orderQty = 0;
+          const start = (nums.length > 0 && nums[0] > 9999999) ? 1 : 0;
+          const afterHsn = nums.slice(start);
+          if (afterHsn.length >= 3) {
+            let mrpIdx = -1;
+            for (let k = 0; k < afterHsn.length-1; k++) {
+              if (afterHsn[k] > 20 && afterHsn[k+1] <= afterHsn[k]) {
+                mrpIdx = k; break;
+              }
+            }
+            orderQty = mrpIdx >= 0 && mrpIdx+1 < afterHsn.length
+              ? afterHsn[mrpIdx+1]
+              : afterHsn[Math.max(0, afterHsn.length-3)];
+          }
+          if (pnToken && orderQty > 0)
+            lines.push({part_no:pnToken, part_name:'',
+              bin_location:binToken, order_qty:orderQty});
+        });
+
+        if (!lines.length) {
+          dzTitle.textContent = 'Could not parse PDF lines';
+          dz.classList.remove('has-file');
+          toast('No lines extracted — try Excel format'); return;
+        }
+        pickLines = lines;
+        pkRenderPreview(file.name + ` (PDF · ${pdf.numPages}p)`);
+        toast(`✓ ${lines.length} lines from PDF`);
+      } catch(e) {
+        toast('PDF error: ' + e.message);
+        dzTitle.textContent = 'PDF error — try Excel format';
+        dz.classList.remove('has-file');
+      }
+    })
+  );
+}
+
+// ── Excel ──────────────────────────────────────────────────────
+function pkHandleExcel(file) {
+  if (!file) return;
+  if (file.name.toLowerCase().endsWith('.pdf')) { pkHandlePdf(file); return; }
+  g('pk-xl-dz-title').textContent = 'Reading…';
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const wb   = XLSX.read(e.target.result, {type:'array'});
+      const ws   = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+      pickRawSheetData = rows;
+      let hdr = -1;
+      for (let i = 0; i < Math.min(10, rows.length); i++) {
+        const r = rows[i].map(c => String(c).toLowerCase());
+        if (r.some(c => c.includes('part') || c.includes('item'))) {
+          hdr = i; break;
+        }
+      }
+      const h      = hdr >= 0 ? rows[hdr].map(c => String(c).toLowerCase()) : [];
+      const piPart = h.findIndex(c => c.includes('part'));
+      const piDesc = h.findIndex(c => c.includes('desc') || c.includes('name'));
+      const piBin  = h.findIndex(c =>
+        c.includes('bin') || c.includes('l1') || c.includes('loc'));
+      let piQty = h.findIndex(c => c.includes('order') && c.includes('qty'));
+      if (piQty < 0) piQty = h.findIndex(c => c.includes('qty'));
+
+      const dataRows = hdr >= 0 ? rows.slice(hdr+1) : rows.slice(1);
+      const lines = [];
+      dataRows.forEach(r => {
+        const pn   = String(r[piPart >= 0 ? piPart : 0] || '').trim().toUpperCase();
+        const desc = String(r[piDesc >= 0 ? piDesc : 1] || '').trim();
+        const bin  = String(r[piBin  >= 0 ? piBin  : 2] || '').trim().toUpperCase();
+        const qty  = parseFloat(
+          String(r[piQty >= 0 ? piQty : 3] || '0').replace(/,/g,'')) || 0;
+        if (!pn || qty <= 0 || !/^[A-Z0-9]/.test(pn)) return;
+        lines.push({part_no:pn, part_name:desc, bin_location:bin, order_qty:qty});
+      });
+      if (!lines.length) { toast('No valid rows found — check file format'); return; }
+      pickLines = lines;
+      g('pk-xl-dz').classList.add('has-file');
+      pkRenderPreview(file.name);
+      toast(`✓ ${lines.length} lines loaded`);
+    } catch(err) {
+      toast('File error: ' + err.message);
+      g('pk-xl-dz-title').textContent = 'Error reading file';
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// ── Manual ─────────────────────────────────────────────────────
+function pkAddManualLine() {
+  const id  = ++pkManualId;
+  const div = document.createElement('div');
+  div.className = 'pk-manual-row';
+  div.id = 'pkml-' + id;
+  div.innerHTML = `
+    <input class="inp pkml-pn" type="text" placeholder="Part No"
+      style="font-size:12px;text-transform:uppercase"
+      oninput="this.value=this.value.toUpperCase();pkSyncManual()">
+    <input class="inp pkml-qty" type="number" min="1" placeholder="Qty"
+      style="font-size:12px" oninput="pkSyncManual()">
+    <input class="inp pkml-bin" type="text" placeholder="Bin (opt.)"
+      style="font-size:12px;text-transform:uppercase"
+      oninput="this.value=this.value.toUpperCase()">
+    <button onclick="g('pkml-${id}').remove();pkSyncManual()"
+      style="background:none;border:1px solid var(--border);border-radius:4px;
+      color:var(--muted);cursor:pointer;font-size:14px;height:34px;width:32px;
+      transition:color .12s"
+      onmouseover="this.style.color='var(--red)'"
+      onmouseout="this.style.color='var(--muted)'">×</button>`;
+  g('pk-manual-lines').appendChild(div);
+  div.querySelector('.pkml-pn').focus();
+  pkSyncManual();
+}
+
+function pkSyncManual() {
+  const rows = g('pk-manual-lines').querySelectorAll('.pk-manual-row');
+  let count = 0;
+  rows.forEach(row => {
+    const pn  = row.querySelector('.pkml-pn')?.value.trim();
+    const qty = parseFloat(row.querySelector('.pkml-qty')?.value) || 0;
+    if (pn && qty > 0) count++;
+  });
+  if (g('pk-to-review')) g('pk-to-review').disabled = count === 0;
+}
+
+function pkCollectManual() {
+  const rows = g('pk-manual-lines').querySelectorAll('.pk-manual-row');
+  pickLines = [];
+  rows.forEach(row => {
+    const pn  = row.querySelector('.pkml-pn')?.value.trim().toUpperCase();
+    const qty = parseFloat(row.querySelector('.pkml-qty')?.value) || 0;
+    const bin = row.querySelector('.pkml-bin')?.value.trim().toUpperCase() || '';
+    if (pn && qty > 0)
+      pickLines.push({part_no:pn, part_name:'', bin_location:bin, order_qty:qty});
+  });
+}
+
+function pkSyncReviewBtn() {
+  if (pkCurrentMethod === 'manual') pkSyncManual();
+  else if (g('pk-to-review')) g('pk-to-review').disabled = pickLines.length === 0;
+}
+
+// ── Preview ────────────────────────────────────────────────────
+function pkRenderPreview(fname) {
+  g('pk-preview-body').innerHTML = pickLines.map((l, i) =>
+    `<tr>
+      <td class="mono" style="color:var(--muted)">${i+1}</td>
+      <td class="mono-y">${l.part_no}</td>
+      <td style="color:var(--muted);font-size:11px">${l.part_name||'—'}</td>
+      <td><span class="bin-chip" style="font-size:10px">${l.bin_location||'—'}</span></td>
+      <td style="text-align:right;font-family:var(--font);
+        font-weight:700;color:var(--y)">${l.order_qty}</td>
+    </tr>`).join('');
+  g('pk-preview-lbl').textContent = `PREVIEW — ${pickLines.length} lines`;
+  g('pk-preview').style.display   = 'block';
+  if (g('pk-to-review')) g('pk-to-review').disabled = false;
+}
+
+function pkClearPreview() {
+  pickLines = [];
+  if (g('pk-preview'))   g('pk-preview').style.display = 'none';
+  if (g('pk-to-review')) g('pk-to-review').disabled = true;
+  if (g('pk-pdf-dz')) {
+    g('pk-pdf-dz').classList.remove('has-file');
+    g('pk-pdf-dz-title').textContent = 'Drop Hero DMS pick list PDF here';
+  }
+  if (g('pk-xl-dz')) {
+    g('pk-xl-dz').classList.remove('has-file');
+    g('pk-xl-dz-title').textContent = 'Drop pick list Excel here';
+  }
+  if (g('pk-manual-lines')) g('pk-manual-lines').innerHTML = '';
+}
+
+// ── Review ─────────────────────────────────────────────────────
+function pkRenderReview() {
+  const totalQty = pickLines.reduce((s, l) => s + l.order_qty, 0);
+  g('pk-rev-no').textContent    = g('pk-no').value    || '—';
+  g('pk-rev-party').textContent = g('pk-party').value || '—';
+  g('pk-rev-lines').textContent = pickLines.length;
+  g('pk-rev-qty').textContent   = totalQty;
+  g('pk-review-body').innerHTML = pickLines.map((l, i) =>
+    `<tr>
+      <td class="mono" style="color:var(--muted)">${i+1}</td>
+      <td class="mono-y">${l.part_no}</td>
+      <td style="color:var(--muted);font-size:11px">${l.part_name||'—'}</td>
+      <td><span class="bin-chip" style="font-size:10px">${l.bin_location||'—'}</span></td>
+      <td style="text-align:right;font-family:var(--font);
+        font-weight:700;color:var(--y)">${l.order_qty}</td>
+    </tr>`).join('');
+}
+
+// ── Create ─────────────────────────────────────────────────────
+async function doCreatePickList() {
+  if (pkCurrentMethod === 'manual') pkCollectManual();
+  const no    = g('pk-no').value.trim();
+  const order = g('pk-order').value.trim();
+  const party = g('pk-party').value.trim();
+  const code  = g('pk-code').value.trim();
+  if (!no || !pickLines.length) {
+    toast('Fill details and add at least one line'); return;
+  }
+  const btn = g('pk-create-btn');
+  btn.textContent = 'Creating…'; btn.disabled = true;
+  try {
+    const hdr = await sb('/rest/v1/pick_lists', {
+      method:  'POST',
+      headers: {...H(), Prefer:'return=representation'},
+      body: JSON.stringify({
+        pick_list_no: no, order_no: order,
+        party_name: party, party_code: code,
+        status: 'OPEN', created_by: userId,
+      }),
+    });
+    const pl = Array.isArray(hdr) ? hdr[0] : hdr;
+    if (!pl?.id) throw new Error('Creation failed');
+    const linePayload = pickLines.map(l => ({
+      pick_list_id: pl.id,
+      part_no:      l.part_no,
+      part_name:    l.part_name    || '',
+      bin_location: l.bin_location || '',
+      order_qty:    l.order_qty,
+    }));
+    for (let i = 0; i < linePayload.length; i += 100) {
+      await sb('/rest/v1/pick_list_lines', {
+        method:  'POST',
+        headers: {...H(), Prefer:'return=minimal'},
+        body: JSON.stringify(linePayload.slice(i, i+100)),
+      });
+    }
+    g('pk-success').style.display  = 'block';
+    g('pk-success-no').textContent = pl.pick_list_no;
+    toast('✓ Pick list created');
+    refreshPickLists();
+  } catch(e) {
+    toast('Error: ' + e.message);
+    btn.textContent = '✓ CREATE — PICKERS SEE IT NOW';
+    btn.disabled = false;
+  }
+}
+
+// ══ AUDIT ═════════════════════════════════════════════════════
+let auditParsed = [];
+let auditGroups = [];
+let auditSummaryData = [];
+
+async function initAudit() {
+  await loadAuditSessionSelects();
+}
+
+async function loadAuditSessionSelects() {
+  if (!token) return;
+  try {
+    const rows = await sb('/rest/v1/audit_sessions?select=id,name,status&order=created_at.desc');
+    const sel = g('audit-session-sel');
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">— Select existing session —</option>' +
+      (rows||[]).map(r => `<option value="${r.id}">${r.name} (${r.status})</option>`).join('');
+    if (prev) sel.value = prev;
+  } catch(e) {}
+}
+
+function handleAuditFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(evt) {
+    try {
+      const wb   = XLSX.read(new Uint8Array(evt.target.result), {type:'array'});
+      const ws   = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+      const allQrs = [];
+      rows.forEach(row => {
+        (Array.isArray(row) ? row : []).forEach(cell => {
+          const v = String(cell||'').trim();
+          if ((v.startsWith('D/') || v.startsWith('d/')) && v.split('/').length >= 6) allQrs.push(v);
+        });
+      });
+      if (!allQrs.length) { alert('No Hero QR codes found.\n\nExpected format in cells:\nD/GBDG0000972775/BCGCQJ5W8Z2R/13011AAT000S/000001/0000304.00/...\n\nMake sure the Excel file has the full QR codes in the cells.'); return; }
+      const seen = new Set(); const deduped = []; let dupes = 0; const rawCount = {};
+      allQrs.forEach(v => {
+        const p = v.split('/'); const serial = p[1].trim(); const pn = p[3].trim().toUpperCase();
+        if (!serial || !pn) return;
+        rawCount[pn] = (rawCount[pn]||0) + 1;
+        if (seen.has(serial)) { dupes++; } else { seen.add(serial); deduped.push({part_no:pn, unique_serial:serial}); }
+      });
+      auditParsed = deduped;
+      const byPart = {};
+      deduped.forEach(p => { byPart[p.part_no] = (byPart[p.part_no]||0) + 1; });
+      auditGroups = Object.keys(byPart).sort().map(pn => ({part_no:pn, count:byPart[pn], raw:rawCount[pn]||0}));
+      document.getElementById('audit-dz-icon').textContent = '✅';
+      document.getElementById('audit-dz-title').textContent = file.name + ' (' + allQrs.length + ' scans, ' + deduped.length + ' unique)';
+      document.getElementById('audit-dz').classList.add('has-file');
+      document.getElementById('audit-summary-lbl').textContent = auditGroups.length + ' parts · ' + deduped.length + ' pieces' + (dupes > 0 ? ' · ' + dupes + ' dupes removed' : '');
+      if (document.getElementById('audit-dupe-info')) document.getElementById('audit-dupe-info').textContent = dupes > 0 ? dupes + ' duplicate scans removed' : '';
+      document.getElementById('audit-results-title').textContent = 'SCAN RESULTS — ' + auditGroups.length + ' parts, ' + deduped.length + ' pieces';
+      document.getElementById('audit-results-body').innerHTML = auditGroups.map((r,i) =>
+        '<tr><td class="mono" style="color:var(--muted)">'+(i+1)+'</td>' +
+        '<td style="font-family:var(--font);font-size:13px;font-weight:700;color:var(--y)">'+r.part_no+'</td>' +
+        '<td style="color:var(--muted);font-size:12px" id="aname-'+r.part_no.replace(/[^A-Z0-9]/g,'')+'">—</td>' +
+        '<td style="text-align:right;font-family:var(--font);font-size:20px;font-weight:700;color:var(--y)">'+r.count+'</td></tr>'
+      ).join('');
+      document.getElementById('audit-results-card').style.display = 'block';
+      document.getElementById('audit-save-section').style.display = 'block';
+      if (token) {
+        const pns = auditGroups.map(r => r.part_no);
+        sb('/rest/v1/parts_master?select=part_no,b_parts_name,market_name&part_no=in.(' + pns.slice(0,50).map(p=>'"'+p+'"').join(',') + ')').then(rows => {
+          (rows||[]).forEach(r => {
+            const el = document.getElementById('aname-'+r.part_no.replace(/[^A-Z0-9]/g,''));
+            if (el) el.textContent = r.b_parts_name || r.market_name || '—';
+          });
+        }).catch(()=>{});
+      }
+      loadAuditSessionSelects();
+    } catch(err) { alert('Error reading file: ' + err.message); console.error(err); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+async function fetchAuditPartNames(partNos) {
+  if (!token || !partNos.length) return;
+  try {
+    for (let i = 0; i < partNos.length; i += 50) {
+      const batch = partNos.slice(i, i+50);
+      const rows  = await sb(
+        '/rest/v1/parts_master?select=part_no,b_parts_name,market_name' +
+        '&part_no=in.(' + batch.map(p => '"'+p+'"').join(',') + ')');
+      (rows||[]).forEach(r => {
+        const name = r.b_parts_name || r.market_name || '';
+        const id   = 'aname-' + r.part_no.replace(/[^A-Z0-9]/g,'');
+        const el   = document.getElementById(id);
+        if (el) el.textContent = name || '—';
+      });
+      // Clear remaining spinners
+      batch.forEach(pn => {
+        const id = 'aname-' + pn.replace(/[^A-Z0-9]/g,'');
+        const el = document.getElementById(id);
+        if (el && el.querySelector('.spin')) el.textContent = '—';
+      });
+    }
+  } catch(e) {}
+}
+
+function exportAuditCsv() {
+  if (!auditGroups.length) { toast('No data to export'); return; }
+  const lines = ['Sr.,Part Number,Part Name,Qty'];
+  auditGroups.forEach((r, i) => {
+    const nameEl = document.getElementById('aname-' + r.part_no.replace(/[^A-Z0-9]/g,''));
+    const name   = nameEl ? nameEl.textContent.trim() : '';
+    lines.push(`${i+1},"${r.part_no}","${name}",${r.count}`);
+  });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\n')], {type:'text/csv'}));
+  a.download = 'audit_' + new Date().toISOString().slice(0,10) + '.csv';
+  a.click();
+  toast('CSV downloaded');
+}
+
+function exportAuditExcel() {
+  if (!auditGroups.length) { toast('No data to export'); return; }
+  const data = [['Sr.','Part Number','Part Name','Qty']];
+  auditGroups.forEach((r, i) => {
+    const nameEl = document.getElementById('aname-' + r.part_no.replace(/[^A-Z0-9]/g,''));
+    const name   = nameEl ? nameEl.textContent.trim() : '';
+    data.push([i+1, r.part_no, name, r.count]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  ws['!cols'] = [{wch:5},{wch:20},{wch:35},{wch:8}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Audit Count');
+  XLSX.writeFile(wb, 'audit_' + new Date().toISOString().slice(0,10) + '.xlsx');
+  toast('Excel downloaded');
+}
+
+function exportAuditPdf() {
+  if (!auditGroups.length) { toast('No data to export'); return; }
+  const rows = auditGroups.map((r, i) => {
+    const nameEl = document.getElementById('aname-' + r.part_no.replace(/[^A-Z0-9]/g,''));
+    const name   = nameEl ? nameEl.textContent.trim() : '';
+    return `<tr><td>${i+1}</td><td>${r.part_no}</td><td>${name}</td><td style="text-align:right">${r.count}</td></tr>`;
+  }).join('');
+  const date = new Date().toISOString().slice(0,10);
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+<title>Audit Count ${date}</title>
+<style>
+  body{font-family:Arial,sans-serif;font-size:11px;margin:20px}
+  h2{font-size:14px;margin-bottom:4px}
+  p{color:#666;margin-bottom:12px;font-size:10px}
+  table{border-collapse:collapse;width:100%}
+  th{background:#333;color:#fff;padding:6px 8px;text-align:left;font-size:10px}
+  td{padding:5px 8px;border-bottom:1px solid #eee}
+  tr:nth-child(even) td{background:#f9f9f9}
+  td:last-child,th:last-child{text-align:right}
+  @media print{body{margin:10mm}}
+</style></head><body>
+<h2>Audit Count</h2>
+<p>Generated: ${date} &nbsp;|&nbsp; Total parts: ${auditGroups.length} &nbsp;|&nbsp; Total pieces: ${auditGroups.reduce((s,r)=>s+r.count,0)}</p>
+<table><thead><tr><th>Sr.</th><th>Part Number</th><th>Part Name</th><th>Qty</th></tr></thead>
+<tbody>${rows}</tbody></table>
+<script>window.onload=()=>window.print()<\/script>
+</body></html>`;
+  const w = window.open('', '_blank');
+  w.document.write(html);
+  w.document.close();
+}
+
+function saveAuditToSession() {
+  g('audit-save-section').scrollIntoView({behavior:'smooth'});
+}
+
+async function importToAuditSession() {
+  if (!auditParsed.length) { toast('Upload a file first'); return; }
+  const btn = g('audit-import-btn');
+  btn.textContent = 'Saving…'; btn.disabled = true;
+  try {
+    let sessionId = g('audit-session-sel').value;
+    const newName = g('audit-new-session-name').value.trim();
+    if (newName) {
+      const res = await sb('/rest/v1/audit_sessions', {
+        method:'POST',
+        headers:{...H(), Prefer:'return=representation'},
+        body: JSON.stringify({name: newName, created_by: userId}),
+      });
+      const s = Array.isArray(res) ? res[0] : res;
+      sessionId = s.id;
+      await loadAuditSessionSelects();
+      g('audit-session-sel').value = sessionId;
+      g('audit-new-session-name').value = '';
+    }
+    if (!sessionId) { toast('Select or name a session'); btn.textContent='IMPORT TO SESSION'; btn.disabled=false; return; }
+    const existing = await sb(
+      '/rest/v1/audit_counts?select=unique_serial&session_id=eq.' + sessionId);
+    const existingSerials = new Set((existing||[]).map(r=>r.unique_serial).filter(Boolean));
+    const toInsert = auditParsed.filter(p => !existingSerials.has(p.unique_serial));
+    const skipped  = auditParsed.length - toInsert.length;
+    if (!toInsert.length) {
+      toast('All already in session'); btn.textContent='IMPORT TO SESSION'; btn.disabled=false; return;
+    }
+    for (let i = 0; i < toInsert.length; i += 100) {
+      await sb('/rest/v1/audit_counts', {
+        method:'POST',
+        headers:{...H(), Prefer:'return=minimal'},
+        body: JSON.stringify(toInsert.slice(i, i+100).map(p => ({
+          session_id: sessionId, part_no: p.part_no,
+          unique_serial: p.unique_serial, scanned_by: userId,
+        }))),
+      });
+    }
+    const res = g('audit-import-result');
+    res.innerHTML = '✓ ' + toInsert.length + ' pieces saved to session' +
+      (skipped > 0 ? ', ' + skipped + ' already existed' : '') +
+      '<br><small style="color:var(--muted)">Session saved. You can reload this page and continue by selecting the same session below.</small>';
+    res.style.display = 'block';
+    toast('✓ Saved to session');
+  } catch(e) {
+    toast('Error: ' + e.message);
+  } finally {
+    btn.textContent = 'IMPORT TO SESSION'; btn.disabled = false;
+  }
+}
+
+function downloadCsv(csv, fname) {
+  const a   = document.createElement('a');
+  a.href    = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+  a.download = fname;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+</script>
+</div><!-- /app -->
+</body>
+</html>
