@@ -1,116 +1,112 @@
 // lib/services/sync_manager.dart
-// Auto-syncs pending scans every 10 minutes and on WiFi reconnect.
+// Bounded, backoff-aware sync with starvation prevention.
 
 import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
-import 'db_service.dart';
 import 'local_cache_service.dart';
+import 'db_service.dart';
+
+class SyncResult {
+  final int synced, failed;
+  const SyncResult({required this.synced, required this.failed});
+}
 
 class SyncManager {
-  static Timer? _timer;
   static bool _isSyncing = false;
+  static int  _offset    = 0;
+  static Timer? _timer;
 
-  /// Call once at app start (after Hive boxes are open).
+  /// Called after each successful sync batch. Screens set this to refresh UI.
+  static VoidCallback? onSyncComplete;
+
+  /// Backward-compat shim for existing screens.
+  static void setOnSyncComplete(VoidCallback cb) => onSyncComplete = cb;
+
   static void start() {
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(minutes: 10), (_) => _autoSync());
-
-    // Also sync when connectivity returns
+    _timer = Timer.periodic(
+      const Duration(minutes: 10), (_) => _doSync());
     Connectivity().onConnectivityChanged.listen((results) {
-      final hasConnection =
-          results.any((r) => r != ConnectivityResult.none);
-      if (hasConnection) {
-        Future.delayed(const Duration(seconds: 3), _autoSync);
+      final hasConn = results.any((r) => r != ConnectivityResult.none);
+      if (hasConn) {
+        Future.delayed(const Duration(seconds: 3), _doSync);
       }
     });
   }
 
   static void stop() => _timer?.cancel();
 
-  static Future<void> _autoSync() async {
-    if (_isSyncing) return;
-    final results = await Connectivity().checkConnectivity();
-    final hasConnection =
-        results.isNotEmpty && results.any((r) => r != ConnectivityResult.none);
-    if (!hasConnection) return;
+  static Future<SyncResult> forceSyncNow() => _doSync();
 
-    _isSyncing = true;
-    try {
-      // 1. Push all pending scans
-      await DbService.syncPendingScans();
-
-      // 2. Pull fresh GRN line statuses
-      for (final cached in LocalCacheService.getAllCachedGrns()) {
-        final grnId = (cached['grn'] as Map)['id'] as String;
-        try {
-          final freshLines = await DbService.fetchLines(grnId);
-          final existing = LocalCacheService.getGrn(grnId);
-          if (existing != null) {
-            await LocalCacheService.cacheGrn(
-              Map.from(existing['grn'] as Map),
-              freshLines.map((l) => {
-                'id': l.id,
-                'grn_id': l.grnId,
-                'part_no': l.partNo,
-                'part_name': l.partName,
-                'invoiced_qty': l.invoicedQty,
-                'received_qty': l.receivedQty,
-                'status': l.status,
-              }).toList(),
-              Map<String, Map>.from(existing['bins'] as Map),
-              Map<String, String>.from(existing['names'] as Map),
-            );
-          }
-        } catch (_) {}
-      }
-
-      // 3. Pull fresh pick list line statuses
-      for (final cached in LocalCacheService.getAllCachedPickLists()) {
-        final pickId = (cached['pick'] as Map)['id'] as String;
-        try {
-          final freshLines = await DbService.fetchPickListLines(pickId);
-          final existing = LocalCacheService.getPickList(pickId);
-          if (existing != null) {
-            await LocalCacheService.cachePickList(
-              Map.from(existing['pick'] as Map),
-              freshLines.map((l) => {
-                'id': l.id,
-                'pick_list_id': l.pickListId,
-                'part_no': l.partNo,
-                'part_name': l.partName,
-                'bin_location': l.binLocation,
-                'order_qty': l.orderQty,
-                'picked_qty': l.pickedQty,
-                'status': l.status,
-              }).toList(),
-              Map<String, Map>.from(existing['bins'] as Map),
-              Map<String, String>.from(existing['names'] as Map),
-            );
-          }
-        } catch (_) {}
-      }
-
-      _onSyncComplete?.call();
-    } finally {
-      _isSyncing = false;
-    }
-  }
-
-  // Optional callback so screens can refresh after sync
-  static VoidCallback? _onSyncComplete;
-  static void setOnSyncComplete(VoidCallback cb) => _onSyncComplete = cb;
-
-  /// Force a sync right now (e.g. banner tap). Returns sync result.
-  static Future<SyncResult> forceSyncNow() async {
+  static Future<SyncResult> _doSync() async {
     if (_isSyncing) return const SyncResult(synced: 0, failed: 0);
+    final results = await Connectivity().checkConnectivity();
+    final hasConn = results.any((r) => r != ConnectivityResult.none);
+    if (!hasConn) return const SyncResult(synced: 0, failed: 0);
+
     _isSyncing = true;
+    int synced = 0, failed = 0;
+    const batchSize = 10;
+
     try {
-      return await DbService.syncPendingScans();
+      final pending = LocalCacheService.getAllPendingScans();
+      if (pending.isEmpty) return const SyncResult(synced: 0, failed: 0);
+
+      // Sort oldest first, then rotate offset to prevent starvation
+      final all = pending.entries.toList()
+        ..sort((a, b) {
+          final ta = (a.value['queued_at'] as String?) ?? '';
+          final tb = (b.value['queued_at'] as String?) ?? '';
+          return ta.compareTo(tb);
+        });
+      _offset = (_offset + 1) % all.length.clamp(1, 999);
+      final batch = [
+        ...all.skip(_offset),
+        ...all.take(_offset),
+      ].take(batchSize).toList();
+
+      for (final entry in batch) {
+        final item     = entry.value;
+        final attempts = (item['attempts'] as int?) ?? 0;
+
+        // Exponential backoff
+        if (attempts > 0) {
+          final lastTry = item['last_try'] as String?;
+          if (lastTry != null) {
+            final elapsed = DateTime.now()
+              .difference(DateTime.parse(lastTry)).inMinutes;
+            final wait = [0, 1, 2, 4, 8, 15][attempts.clamp(0, 5)];
+            if (elapsed < wait) continue;
+          }
+        }
+
+        // Permanently failed after 5 attempts
+        if (attempts >= 5) {
+          await LocalCacheService.markScanFailed(entry.key, item);
+          continue;
+        }
+
+        try {
+          final type = item['type'] as String;
+          final data = Map<String, dynamic>.from(item['data'] as Map);
+          await DbService.syncItem(type, data);
+          await LocalCacheService.removePendingScan(entry.key);
+          synced++;
+        } catch (e) {
+          debugPrint('[Sync] Failed ${entry.key}: $e');
+          await LocalCacheService.updateScanAttempt(
+            entry.key, attempts + 1);
+          failed++;
+        }
+      }
+
+      if (synced > 0) onSyncComplete?.call();
     } finally {
       _isSyncing = false;
-      _onSyncComplete?.call();
     }
+
+    return SyncResult(synced: synced, failed: failed);
   }
 
   static bool get isSyncing => _isSyncing;

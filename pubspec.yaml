@@ -23,7 +23,9 @@ dependencies:
   vibration: ^2.0.0
   audioplayers: ^6.1.0
   connectivity_plus: ^6.0.3
+  hive: ^2.2.3
   hive_flutter: ^1.1.0
+  collection: ^1.18.0
   shared_preferences: ^2.3.2
   device_info_plus: ^10.1.0
   cached_network_image: ^3.3.1

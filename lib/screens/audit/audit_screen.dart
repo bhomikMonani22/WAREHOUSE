@@ -1,194 +1,174 @@
 // lib/screens/audit/audit_screen.dart
-// April stock count — part-first scanning.
-// Counts unique serials per part_no. Serial is only for dedup — no GRN link.
-// Excel export + session summary sheet.
+// Shelf-first audit flow: select session → scan shelf QR → scan parts.
+// Wrong-shelf detection: warns when a part's home bin is on a different shelf.
 
 import 'dart:async';
-import 'dart:io';
-import 'package:excel/excel.dart' hide Border;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:vibration/vibration.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
-import '../../main.dart';
-import '../../models/models.dart';
-import '../../services/db_service.dart';
-import '../../services/barcode_parser.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../theme/app_theme.dart';
+import '../../services/feedback_service.dart';
+import '../../services/mode_service.dart';
 import '../../services/device_service.dart';
 import '../../services/local_cache_service.dart';
+import '../../services/db_service.dart';
+import '../../services/barcode_parser.dart';
+import '../../widgets/scan_flash.dart';
 
-class AuditScreen extends ConsumerStatefulWidget {
+enum _Phase { selectSession, scanShelf, scanParts }
+
+class AuditScreen extends StatefulWidget {
   const AuditScreen({super.key});
   @override
-  ConsumerState<AuditScreen> createState() => _AuditScreenState();
+  State<AuditScreen> createState() => _AuditScreenState();
 }
 
-class _AuditScreenState extends ConsumerState<AuditScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+class _AuditScreenState extends State<AuditScreen>
+    with WidgetsBindingObserver {
 
-  // ── State ─────────────────────────────────────────────────
-  List<AuditSession>         _sessions      = [];
-  AuditSession?              _activeSession;
+  _Phase _phase = _Phase.selectSession;
 
-  // key = part_no, value = Set of unique serials (or fake keys for manuals)
-  Map<String, Set<String>>   _counts        = {};
+  // Session
+  String?           _sessionId;
+  String?           _sessionName;
+  List<Map<String,dynamic>> _sessions = [];
+  bool              _loadingSessions  = false;
 
-  final Map<String, String>        _partNames     = {};
-  final Map<String, List<BinInfo>> _binCache      = {};
-  bool                       _loading       = true;
+  // Shelf
+  String?      _currentShelf;
+  Set<String>  _shelfPartNos = {};   // parts that belong on this shelf
 
-  // Scan debounce
-  bool _isProcessing = false;
+  // Counts
+  final Map<String, int> _counts  = {};  // partNo → count this session
+  final Set<String>      _serials = {};  // dedup
+  final List<Map<String,dynamic>> _wrongShelf = [];
 
-  // Last scanned
-  String?       _lastPartNo;
-  String?       _lastPartName;
-  List<BinInfo> _lastBins = [];
+  // UI state
+  bool   _isProcessing = false;
+  bool   _manualMode   = false;
+  bool   _showDup      = false;
+  String _dupPartNo    = '';
 
-  // Overlay
-  bool   _showDuplicate = false;
-  String _dupSerial     = '';
-  String _dupPartNo     = '';
+  final _manualCtrl = TextEditingController();
+  final GlobalKey<ScanFlashState> _flashKey = GlobalKey();
+  final FocusNode _focusNode = FocusNode();
+  final StringBuffer _wedgeBuf = StringBuffer();
+  Timer? _wedgeTimer;
+  String _deviceLabel = 'EDA52';
 
-  // Flash
-  late final AnimationController _flash;
-  Color _flashColor = Colors.green;
-
-  // HID scanner
-  final FocusNode    _wedgeFocus = FocusNode();
-  final StringBuffer _wedgeBuf  = StringBuffer();
-  Timer?             _wedgeTimer;
-
-  // Camera
-  MobileScannerController? _camera;
-
-  static const _kActiveSessionKey = 'audit_active_session_id';
-
-  int get _totalPieces => _counts.values.fold(0, (s, v) => s + v.length);
-  int get _totalParts  => _counts.length;
+  static const _triggerKeys = {293, 294};
 
   @override
   void initState() {
     super.initState();
-    _flash = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 120));
-    _camera = MobileScannerController(
-      detectionSpeed: DetectionSpeed.noDuplicates,
-      returnImage: false,
-      formats: [
-        BarcodeFormat.qrCode,
-        BarcodeFormat.code128,
-        BarcodeFormat.dataMatrix,
-      ],
-    );
-    WakelockPlus.enable();
     WidgetsBinding.instance.addObserver(this);
-    _loadSessions();
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _wedgeFocus.requestFocus());
+    _init();
   }
 
-  @override
-  void dispose() {
-    WakelockPlus.disable();
-    WidgetsBinding.instance.removeObserver(this);
-    _flash.dispose();
-    _wedgeFocus.dispose();
-    _wedgeTimer?.cancel();
-    _camera?.dispose();
-    super.dispose();
+  Future<void> _init() async {
+    _deviceLabel = await DeviceService.getDeviceLabel();
+    await _loadSessions();
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _focusNode.requestFocus());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _loadSavedSession();
+      _focusNode.requestFocus();
     }
   }
 
-  Future<void> _loadSavedSession() async {
-    final prefs   = await SharedPreferences.getInstance();
-    final savedId = prefs.getString(_kActiveSessionKey);
-    if (savedId == null) return;
-    try {
-      final sessions = await DbService.fetchAuditSessions();
-      final session  = sessions.firstWhere((s) => s.id == savedId);
-      if (!mounted) return;
-      setState(() => _activeSession = session);
-      await _loadCountsForSession(session.id);
-    } catch (_) {}
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _wedgeTimer?.cancel();
+    _focusNode.dispose();
+    _manualCtrl.dispose();
+    super.dispose();
   }
 
-  // ── Load sessions ─────────────────────────────────────────
+  // ── Session management ────────────────────────────────────
   Future<void> _loadSessions() async {
-    setState(() => _loading = true);
+    if (mounted) setState(() => _loadingSessions = true);
     try {
-      final sessions = await DbService.fetchAuditSessions();
-      if (!mounted) return;
-
-      final prefs   = await SharedPreferences.getInstance();
-      final savedId = prefs.getString(_kActiveSessionKey);
-
-      AuditSession? restored;
-      if (savedId != null) {
-        try {
-          restored = sessions.firstWhere((s) => s.id == savedId);
-        } catch (_) {}
+      final list = await DbService.fetchAuditSessions();
+      if (mounted) {
+        setState(() {
+          _sessions = list
+              .where((s) => s.isOpen)
+              .map((s) => {
+                    'id':           s.id,
+                    'name':         s.name,
+                    'parts_counted': s.partsCounted,
+                    'total_pieces': s.totalPieces,
+                  })
+              .toList();
+          _loadingSessions = false;
+        });
       }
-
-      setState(() { _sessions = sessions; _loading = false; });
-
-      if (restored != null) await _selectSession(restored);
-    } catch (e) {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _selectSession(AuditSession s) async {
-    setState(() { _activeSession = s; _loading = true; });
-    await _loadCountsForSession(s.id);
-    if (!mounted) return;
-    setState(() => _loading = false);
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kActiveSessionKey, s.id);
-    DeviceService.heartbeat('AUDIT', s.name);
-  }
-
-  // ── Load counts from DB into Set-based map ────────────────
-  Future<void> _loadCountsForSession(String sessionId) async {
-    try {
-      final rows = await DbService.fetchAuditCountsRaw(sessionId);
-      final map  = <String, Set<String>>{};
-      for (final row in rows) {
-        final pn     = row['part_no']       as String;
-        final serial = row['unique_serial'] as String?;
-        map[pn] ??= {};
-        map[pn]!.add(serial ?? 'manual_${row['scanned_at']}');
-      }
-      if (mounted) setState(() => _counts = map);
     } catch (_) {
-      // Offline — start with empty counts, local check catches dupes
+      if (mounted) setState(() => _loadingSessions = false);
     }
   }
 
-  // ── HID keyboard scanner ─────────────────────────────────
-  void _onKey(KeyEvent event) {
-    final isTrigger =
-        event.logicalKey.keyId == 0x100070068 ||
-        event.logicalKey.keyId == 293 ||
-        event.logicalKey.keyId == 294 ||
-        event.physicalKey.usbHidUsage == 0x70068;
-    if (isTrigger && event is KeyDownEvent) {
-      _camera?.start();
-      return;
+  Future<void> _selectSession(String id, String name) async {
+    await ModeService.enter(WorkerMode.audit, id);
+    if (mounted) {
+      setState(() {
+        _sessionId   = id;
+        _sessionName = name;
+        _phase       = _Phase.scanShelf;
+      });
     }
+    DeviceService.heartbeat('audit', id);
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _focusNode.requestFocus());
+  }
+
+  Future<void> _showCreateSession() async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: kCard,
+        title: const Text('New Audit Session',
+          style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white, fontSize: 18),
+          decoration: const InputDecoration(
+            hintText: 'e.g. April 2026',
+            hintStyle: TextStyle(color: kMuted))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context),
+            child: const Text('CANCEL',
+              style: TextStyle(color: kMuted))),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, ctrl.text.trim()),
+            child: const Text('CREATE')),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    try {
+      final s = await DbService.createAuditSession(name);
+      await _selectSession(s.id, s.name);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Failed: $e'),
+          backgroundColor: kError));
+      }
+    }
+  }
+
+  // ── HID keyboard wedge ────────────────────────────────────
+  void _onKey(KeyEvent event) {
     if (event is! KeyDownEvent) return;
+    final keyId = event.logicalKey.keyId;
+    if (_triggerKeys.contains(keyId)) { _flush(); return; }
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
@@ -198,7 +178,8 @@ class _AuditScreenState extends ConsumerState<AuditScreen>
     if (ch != null && ch.isNotEmpty) {
       _wedgeBuf.write(ch);
       _wedgeTimer?.cancel();
-      _wedgeTimer = Timer(const Duration(milliseconds: 220), _flush);
+      _wedgeTimer =
+          Timer(const Duration(milliseconds: 200), _flush);
     }
   }
 
@@ -206,1051 +187,639 @@ class _AuditScreenState extends ConsumerState<AuditScreen>
     final raw = _wedgeBuf.toString().trim();
     _wedgeBuf.clear();
     _wedgeTimer?.cancel();
-    if (raw.length > 3) _onScan(raw);
+    if (raw.length > 2) _handleScan(raw);
   }
 
-  // ── Process scan ─────────────────────────────────────────
-  Future<void> _onScan(String raw) async {
+  void _handleScan(String raw) {
     if (_isProcessing) return;
-    if (_activeSession == null) {
-      _showSnack('Select a session first', error: true);
-      return;
+    if (_manualMode) return;
+    switch (_phase) {
+      case _Phase.selectSession: break;
+      case _Phase.scanShelf:  _onShelfScanned(raw);  break;
+      case _Phase.scanParts:  _onPartScanned(raw);   break;
     }
+  }
+
+  // ── Shelf scan ────────────────────────────────────────────
+  Future<void> _onShelfScanned(String raw) async {
+    if (_isProcessing) return;
     _isProcessing = true;
+    final shelfId = raw.trim().toUpperCase();
+
+    // Load parts that belong on this shelf (for wrong-shelf detection)
+    Set<String> parts = {};
     try {
-      final parsed = BarcodeParser.parsePartQr(raw);
-      if (parsed == null || !parsed.isValid) {
-        _doFlash(Colors.red);
-        _vibrate(error: true);
-        _showSnack('Not a Hero box barcode', error: true);
-        return;
+      final db = Supabase.instance.client;
+      // Match by shelf column or exact bin qr_code
+      final res = await db
+          .from('warehouse_bins')
+          .select('primary_part_no, assigned_part_nos')
+          .or('shelf.eq.$shelfId,qr_code.eq.$raw')
+          .eq('is_active', true);
+      for (final row in res as List) {
+        final pn = row['primary_part_no'] as String?;
+        if (pn != null) parts.add(pn);
+        for (final ap in (row['assigned_part_nos'] as List?) ?? []) {
+          parts.add(ap as String);
+        }
       }
+    } catch (_) {
+      // Offline — skip wrong-shelf detection
+    }
 
-      // Local duplicate check (instant, no DB call)
-      if (await _isAlreadyScanned(parsed.uniqueSerial)) {
-        setState(() {
-          _showDuplicate = true;
-          _dupSerial     = parsed.uniqueSerial;
-          _dupPartNo     = parsed.partNo;
-        });
-        _vibrate(error: true);
-        return;
-      }
-
-      await _commitScan(parsed.partNo, parsed.uniqueSerial);
-    } catch (e) {
-      if (mounted) _showSnack('Scan error: $e', error: true);
-    } finally {
+    if (mounted) {
+      setState(() {
+        _currentShelf = shelfId;
+        _shelfPartNos = parts;
+        _phase        = _Phase.scanParts;
+        _isProcessing = false;
+        _showDup      = false;
+      });
+    } else {
       _isProcessing = false;
     }
+    FeedbackService.success();
+    _flashKey.currentState?.success();
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _focusNode.requestFocus());
   }
 
-  // ── Duplicate check (local-first) ────────────────────────
-  Future<bool> _isAlreadyScanned(String? uniqueSerial) async {
-    if (uniqueSerial == null) return false;
-    for (final serials in _counts.values) {
-      if (serials.contains(uniqueSerial)) return true;
-    }
-    return false;
-  }
+  // ── Part scan ─────────────────────────────────────────────
+  Future<void> _onPartScanned(String raw) async {
+    if (_isProcessing) return;
+    _isProcessing = true;
 
-  // ── Commit a scan ─────────────────────────────────────────
-  Future<void> _commitScan(String partNo, String? uniqueSerial) async {
-    if (_activeSession == null) return;
-
-    // Look up name (cached locally first, then Supabase)
-    String? name = _partNames[partNo] ?? LocalCacheService.getPartName(partNo);
-    if (name == null) {
-      try {
-        name = await DbService.fetchPartName(partNo);
-        if (name != null) _partNames[partNo] = name;
-      } catch (_) {}
-    }
-
-    // Queue audit count for sync
-    final label = await DeviceService.getDeviceLabel();
-    await LocalCacheService.queueScan('audit_count', {
-      'session_id':    _activeSession!.id,
-      'part_no':       partNo,
-      'part_name':     name,
-      'unique_serial': uniqueSerial,
-      'device_label':  label,
-    });
-
-    // Also try to insert directly if online
     try {
-      await DbService.insertAuditCount(
-        sessionId:    _activeSession!.id,
-        partNo:       partNo,
-        partName:     name,
-        uniqueSerial: uniqueSerial,
-        deviceLabel:  label,
-      );
-      // Remove from queue since it succeeded
-      final pending = LocalCacheService.getAllPendingScans();
-      for (final entry in pending.entries) {
-        final d = entry.value['data'] as Map?;
-        if (entry.value['type'] == 'audit_count' &&
-            d?['unique_serial'] == uniqueSerial &&
-            d?['part_no'] == partNo &&
-            d?['session_id'] == _activeSession!.id) {
-          await LocalCacheService.removePendingScan(entry.key);
-          break;
-        }
+      // If it looks like a shelf QR, switch shelf
+      final partResult = BarcodeParser.parsePartQr(raw);
+      if (partResult == null || !partResult.isValid) {
+        // Treat as new shelf
+        _isProcessing = false;
+        await _onShelfScanned(raw);
+        return;
       }
-    } catch (_) {
-      // Offline — stays in queue
-    }
 
-    // Look up bins (cached)
-    if (!_binCache.containsKey(partNo)) {
-      try {
-        _binCache[partNo] = await DbService.fetchBinsForPart(partNo);
-      } catch (_) {
-        _binCache[partNo] = [];
+      final partNo = partResult.partNo;
+      final serial = partResult.uniqueSerial;
+
+      // Dedup
+      if (_serials.contains(serial)) {
+        FeedbackService.duplicate();
+        _flashKey.currentState?.warning();
+        if (mounted) setState(() { _showDup = true; _dupPartNo = partNo; });
+        return;
       }
-    }
 
-    if (!mounted) return;
-    setState(() {
-      _counts[partNo] ??= {};
-      if (uniqueSerial != null) {
-        _counts[partNo]!.add(uniqueSerial);
-      } else {
-        _counts[partNo]!.add('manual_${DateTime.now().millisecondsSinceEpoch}');
-      }
-      _lastPartNo    = partNo;
-      _lastPartName  = name;
-      _lastBins      = _binCache[partNo] ?? [];
-      _showDuplicate = false;
-    });
+      // Wrong-shelf detection
+      final wrongShelf = _shelfPartNos.isNotEmpty &&
+          !_shelfPartNos.contains(partNo);
 
-    // Persist local count so session list can show it without a network call
-    SharedPreferences.getInstance().then(
-        (p) => p.setInt('audit_local_count_${_activeSession!.id}', _totalPieces));
-
-    _doFlash(Colors.green);
-    _vibrate();
-    DeviceService.heartbeat('AUDIT', partNo);
-  }
-
-  // ── Excel export ──────────────────────────────────────────
-  Future<void> _exportToExcel() async {
-    if (_activeSession == null) return;
-
-    // Fetch raw counts
-    List<Map<String, dynamic>> rows = [];
-    try {
-      rows = await DbService.fetchAuditCountsRaw(_activeSession!.id);
-    } catch (_) {
-      // Offline — build from local _counts
-      for (final entry in _counts.entries) {
-        final pn = entry.key;
-        for (final serial in entry.value) {
-          rows.add({
-            'part_no':       pn,
-            'part_name':     LocalCacheService.getPartName(pn) ?? '',
-            'unique_serial': serial.startsWith('manual_') ? null : serial,
-            'scanned_at':    DateTime.now().toIso8601String(),
+      if (wrongShelf) {
+        FeedbackService.warning();
+        _flashKey.currentState?.warning();
+        if (mounted) {
+          _wrongShelf.add({
+            'part_no': partNo,
+            'serial':  serial,
+            'shelf':   _currentShelf,
           });
         }
+      } else {
+        FeedbackService.success();
+        _flashKey.currentState?.success();
       }
-    }
 
-    // Group by part_no — count unique serials
-    final grouped = <String, Map<String, dynamic>>{};
-    for (final row in rows) {
-      final pn = row['part_no'] as String;
-      if (!grouped.containsKey(pn)) {
-        grouped[pn] = {
-          'part_no':   pn,
-          'part_name': row['part_name'] ?? LocalCacheService.getPartName(pn) ?? '',
-          'count':     0,
-        };
-      }
-      grouped[pn]!['count'] = (grouped[pn]!['count'] as int) + 1;
-    }
-
-    if (grouped.isEmpty) {
+      // Record locally first
+      _serials.add(serial);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('No data to export')));
+        setState(() {
+          _counts[partNo] = (_counts[partNo] ?? 0) + 1;
+          _showDup = false;
+        });
       }
-      return;
-    }
 
-    // Build Excel manually using cell-by-cell approach
-    final excel = Excel.createExcel();
-    excel.rename('Sheet1', 'Audit Count');
-    final sheet = excel['Audit Count'];
+      // Persist
+      await _commitScan(partNo, serial, wrongShelf);
 
-    // Write header
-    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0)).value =
-        TextCellValue('Part Number');
-    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: 0)).value =
-        TextCellValue('Description');
-    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: 0)).value =
-        TextCellValue('Physical Count');
-    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: 0)).value =
-        TextCellValue('Bin Location');
-    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: 0)).value =
-        TextCellValue('Session');
-    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: 0)).value =
-        TextCellValue('Exported At');
-
-    // Write data rows
-    int rowIndex = 1;
-    final exportedAt = DateTime.now().toString().substring(0, 16);
-    for (final entry in grouped.values) {
-      final pn      = entry['part_no'] as String;
-      final binData = LocalCacheService.getBinForPart(pn);
-      final binLabel = binData?['label'] as String? ??
-          binData?['qr_code'] as String? ?? '';
-
-      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIndex))
-          .value = TextCellValue(pn);
-      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: rowIndex))
-          .value = TextCellValue(entry['part_name'] as String? ?? '');
-      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: rowIndex))
-          .value = IntCellValue(entry['count'] as int);
-      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: rowIndex))
-          .value = TextCellValue(binLabel);
-      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: rowIndex))
-          .value = TextCellValue(_activeSession!.name);
-      sheet.cell(CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: rowIndex))
-          .value = TextCellValue(exportedAt);
-      rowIndex++;
-    }
-
-    // Save file
-    final bytes = excel.encode();
-    if (bytes == null) {
+    } finally {
+      await Future.delayed(const Duration(milliseconds: 200));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to generate Excel')));
+        setState(() => _isProcessing = false);
+      } else {
+        _isProcessing = false;
       }
-      return;
-    }
-
-    final dir      = await getTemporaryDirectory();
-    final fileName = 'Audit_${_activeSession!.name.replaceAll(' ', '_')}_'
-        '${DateTime.now().millisecondsSinceEpoch}.xlsx';
-    final file = File('${dir.path}/$fileName');
-    await file.writeAsBytes(bytes, flush: true);
-
-    await Share.shareXFiles(
-      [XFile(file.path)],
-      subject: 'Audit — ${_activeSession!.name}',
-      text: '${grouped.length} parts, '
-          '${grouped.values.fold(0, (s, r) => s + (r['count'] as int))} pieces',
-    );
-  }
-
-  // ── Session summary bottom sheet ──────────────────────────
-  void _showSessionSummary() {
-    if (_activeSession == null) return;
-    final sorted = _counts.entries.toList()
-      ..sort((a, b) => b.value.length.compareTo(a.value.length));
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.75,
-        maxChildSize: 0.95,
-        minChildSize: 0.4,
-        expand: false,
-        builder: (_, sc) => Column(children: [
-          // Handle
-          Padding(padding: const EdgeInsets.only(top: 12, bottom: 8),
-            child: Container(width: 40, height: 4,
-                decoration: BoxDecoration(color: Colors.black26,
-                    borderRadius: BorderRadius.circular(2)))),
-
-          // Header
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(children: [
-              Expanded(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_activeSession!.name, style: const TextStyle(
-                    fontSize: 17, fontWeight: FontWeight.w700)),
-                Text('$_totalParts parts · $_totalPieces pieces',
-                    style: const TextStyle(fontSize: 13, color: Colors.black54)),
-              ])),
-            ]),
-          ),
-          const Divider(height: 20),
-
-          // Table header
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Row(children: [
-              Expanded(flex: 3, child: Text('PART NO',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
-                      color: Colors.black45, letterSpacing: 1))),
-              Expanded(flex: 4, child: Text('DESCRIPTION',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
-                      color: Colors.black45, letterSpacing: 1))),
-              SizedBox(width: 44, child: Text('QTY',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
-                      color: Colors.black45, letterSpacing: 1),
-                  textAlign: TextAlign.right)),
-            ]),
-          ),
-
-          // Data
-          Expanded(
-            child: ListView.builder(
-              controller: sc,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: sorted.length,
-              itemBuilder: (_, i) {
-                final entry  = sorted[i];
-                final pn     = entry.key;
-                final cnt    = entry.value.length;
-                final name   = _partNames[pn] ??
-                    LocalCacheService.getPartName(pn) ?? '—';
-                final bin    = LocalCacheService.getBinForPart(pn);
-                final binLbl = bin?['label'] as String? ??
-                    bin?['qr_code'] as String? ?? '';
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(children: [
-                    Expanded(flex: 3, child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                      Text(pn, style: const TextStyle(
-                          fontSize: 11, fontFamily: 'monospace',
-                          fontWeight: FontWeight.w600)),
-                      if (binLbl.isNotEmpty)
-                        Text(binLbl, style: TextStyle(
-                            fontSize: 10, color: Colors.grey.shade500)),
-                    ])),
-                    Expanded(flex: 4, child: Text(name,
-                        style: const TextStyle(fontSize: 12),
-                        maxLines: 2, overflow: TextOverflow.ellipsis)),
-                    SizedBox(width: 44, child: Text('$cnt',
-                        style: const TextStyle(fontSize: 16,
-                            fontWeight: FontWeight.w800),
-                        textAlign: TextAlign.right)),
-                  ]),
-                );
-              },
-            ),
-          ),
-
-          // Buttons
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-                16, 8, 16, MediaQuery.of(ctx).padding.bottom + 16),
-            child: Column(children: [
-              SizedBox(width: double.infinity, child: ElevatedButton.icon(
-                onPressed: () { Navigator.pop(ctx); _exportToExcel(); },
-                icon: const Icon(Icons.download_rounded),
-                label: const Text('EXPORT EXCEL',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: kYellow, foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(vertical: 14)),
-              )),
-              const SizedBox(height: 8),
-              SizedBox(width: double.infinity, child: OutlinedButton.icon(
-                onPressed: () async {
-                  Navigator.pop(ctx);
-                  try {
-                    await DbService.closeAuditSession(_activeSession!.id);
-                    final prefs = await SharedPreferences.getInstance();
-                    await prefs.remove(_kActiveSessionKey);
-                    if (mounted) {
-                      setState(() { _activeSession = null; _counts = {}; });
-                      _loadSessions();
-                    }
-                  } catch (e) {
-                    if (mounted) _showSnack('Failed to close: $e', error: true);
-                  }
-                },
-                icon: const Icon(Icons.lock_outline_rounded),
-                label: const Text('CLOSE SESSION',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: kError,
-                    side: const BorderSide(color: kError),
-                    padding: const EdgeInsets.symmetric(vertical: 14)),
-              )),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  void _doFlash(Color c) {
-    _flashColor = c;
-    _flash.forward().then((_) => _flash.reverse());
-  }
-
-  void _vibrate({bool error = false}) async {
-    final hasVib = await Vibration.hasVibrator();
-    if (hasVib == true) {
-      Vibration.vibrate(duration: error ? 300 : 80);
-    } else {
-      HapticFeedback.mediumImpact();
     }
   }
 
-  // ── Manual entry ──────────────────────────────────────────
-  void _showManualEntry() async {
-    if (_activeSession == null) return;
-    final partCtrl = TextEditingController();
-    final qtyCtrl  = TextEditingController(text: '1');
-    String? resolvedName;
-
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(
-              24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 32),
-          child: Column(mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('QR Damaged — Manual Entry',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 20),
-            TextField(
-              controller: partCtrl,
-              autofocus: true,
-              textCapitalization: TextCapitalization.characters,
-              style: const TextStyle(fontFamily: 'monospace',
-                  fontWeight: FontWeight.w700, fontSize: 16),
-              decoration: const InputDecoration(
-                labelText: 'Part Number',
-                hintText: 'e.g. 13011AAT000S',
-                border: OutlineInputBorder(),
-              ),
-              onChanged: (val) async {
-                final pn = val.trim().toUpperCase();
-                if (pn.length >= 8) {
-                  final name = LocalCacheService.getPartName(pn) ??
-                      await DbService.fetchPartName(pn);
-                  if (mounted) setSheet(() => resolvedName = name);
-                } else {
-                  setSheet(() => resolvedName = null);
-                }
-              },
-            ),
-            if (resolvedName != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6, left: 4),
-                child: Text(resolvedName!,
-                    style: const TextStyle(fontSize: 13, color: Colors.black54)),
-              ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: qtyCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                  labelText: 'Qty', border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: 20),
-            Row(children: [
-              Expanded(child: OutlinedButton(
-                onPressed: () => Navigator.pop(ctx),
-                style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    side: const BorderSide(color: kError)),
-                child: const Text('CANCEL',
-                    style: TextStyle(color: kError, fontWeight: FontWeight.w700)),
-              )),
-              const SizedBox(width: 12),
-              Expanded(child: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: partCtrl,
-                builder: (_, v, __) {
-                  final enabled = v.text.trim().isNotEmpty;
-                  return ElevatedButton(
-                    onPressed: enabled ? () async {
-                      final pn  = partCtrl.text.trim().toUpperCase();
-                      final qty = int.tryParse(qtyCtrl.text.trim()) ?? 1;
-                      Navigator.pop(ctx);
-                      for (var i = 0; i < qty; i++) {
-                        await _commitScan(pn, null);
-                      }
-                      _doFlash(Colors.green);
-                    } : null,
-                    style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        backgroundColor: kSuccess,
-                        foregroundColor: Colors.white),
-                    child: const Text('CONFIRM',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
-                  );
-                },
-              )),
-            ]),
-          ]),
-        ),
-      ),
-    );
-    await Future.delayed(const Duration(milliseconds: 300));
-    if (mounted) _camera?.start();
+  Future<void> _commitScan(
+      String partNo, String serial, bool wrongShelf) async {
+    try {
+      await DbService.insertAuditCount(
+        sessionId:    _sessionId!,
+        partNo:       partNo,
+        uniqueSerial: serial,
+        deviceLabel:  _deviceLabel,
+        shelfQr:      _currentShelf,
+        wrongShelf:   wrongShelf,
+      );
+    } catch (_) {
+      await LocalCacheService.queueScan('audit_count', {
+        'session_id':    _sessionId,
+        'part_no':       partNo,
+        'unique_serial': serial,
+        'shelf_qr':      _currentShelf,
+        'wrong_shelf':   wrongShelf,
+        'device_label':  _deviceLabel,
+      });
+    }
   }
 
-  // ── New session ───────────────────────────────────────────
-  void _showNewSession() {
-    final ctrl = TextEditingController(text: 'Audit April 2026');
-    showDialog(
+  Future<void> _submitManual() async {
+    final text = _manualCtrl.text.trim().toUpperCase();
+    if (text.isEmpty) return;
+    _manualCtrl.clear();
+    if (mounted) setState(() => _manualMode = false);
+    await _onPartScanned(text);
+  }
+
+  Future<void> _endSession() async {
+    final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Audit Session'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-              labelText: 'Session name', border: OutlineInputBorder()),
-        ),
+      builder: (_) => AlertDialog(
+        backgroundColor: kCard,
+        title: const Text('End Session?',
+          style: TextStyle(color: Colors.white)),
+        content: Text(
+          '${_counts.length} parts · '
+          '${_serials.length} pieces scanned\n'
+          '${_wrongShelf.length} wrong-shelf warnings.',
+          style: const TextStyle(color: Colors.white70)),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context, false),
+            child: const Text('KEEP SCANNING',
+              style: TextStyle(color: kMuted))),
           ElevatedButton(
-            onPressed: () async {
-              final name = ctrl.text.trim();
-              if (name.isEmpty) return;
-              Navigator.pop(ctx);
-              setState(() => _loading = true);
-              try {
-                final s = await DbService.createAuditSession(name);
-                if (!mounted) return;
-                final prefs = await SharedPreferences.getInstance();
-                await prefs.setString(_kActiveSessionKey, s.id);
-                setState(() {
-                  _sessions      = [s, ..._sessions];
-                  _activeSession = s;
-                  _counts        = {};
-                  _loading       = false;
-                });
-              } catch (e) {
-                if (!mounted) return;
-                setState(() => _loading = false);
-                _showSnack('Failed to create session: $e', error: true);
-              }
-            },
-            style: ElevatedButton.styleFrom(
-                backgroundColor: kYellow, foregroundColor: Colors.black),
-            child: const Text('CREATE',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-          ),
+            style: ElevatedButton.styleFrom(backgroundColor: kSuccess),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('END SESSION',
+              style: TextStyle(color: Colors.black,
+                fontWeight: FontWeight.w800))),
         ],
       ),
     );
-  }
-
-  void _showSnack(String msg, {bool error = false}) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? kError : kSuccess,
-      duration: const Duration(seconds: 2),
-    ));
+    if (confirm != true) return;
+    try {
+      await DbService.closeAuditSession(_sessionId!);
+    } catch (_) {}
+    await ModeService.exit();
+    if (mounted) Navigator.pop(context);
   }
 
   // ── Build ─────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    return KeyboardListener(
-      focusNode: _wedgeFocus,
-      onKeyEvent: _onKey,
-      child: Stack(children: [
-        Scaffold(
+    return ScanFlash(
+      key: _flashKey,
+      child: KeyboardListener(
+        focusNode: _focusNode,
+        onKeyEvent: _onKey,
+        child: Scaffold(
           backgroundColor: kBg,
-          appBar: AppBar(
-            title: GestureDetector(
-              onTap: _showSessionSummary,
-              child: Row(children: [
-                Text(_activeSession?.name ?? 'AUDIT'),
-                if (_activeSession != null) ...[
-                  const SizedBox(width: 6),
-                  const Icon(Icons.expand_more_rounded,
-                      size: 18, color: Colors.white54),
-                ],
-              ]),
-            ),
-            actions: [
-              if (_activeSession != null)
-                IconButton(
-                    icon: const Icon(Icons.download_rounded),
-                    tooltip: 'Export Excel',
-                    onPressed: _exportToExcel),
-              IconButton(
-                  icon: const Icon(Icons.add_circle_outline_rounded),
-                  onPressed: _showNewSession),
-            ],
-          ),
-          body: _loading
-              ? const Center(child: CircularProgressIndicator(color: kYellow))
-              : _activeSession == null
-                  ? _buildSessionPicker()
-                  : _buildScanUI(),
-          floatingActionButton: _activeSession != null
-              ? FloatingActionButton(
-                  backgroundColor: const Color(0xFFF5C800),
-                  child: const Icon(Icons.camera_alt, color: Colors.black),
-                  onPressed: () async {
-                    await _camera?.start();
-                    setState(() {});
-                  },
-                )
-              : null,
+          body: SafeArea(child: _buildBody()),
         ),
-
-        // Flash
-        AnimatedBuilder(
-          animation: _flash,
-          builder: (_, __) => _flash.value == 0
-              ? const SizedBox.shrink()
-              : Positioned.fill(
-                  child: IgnorePointer(child: Container(
-                      color: _flashColor.withValues(
-                          alpha: _flash.value * 0.35)))),
-        ),
-
-        if (_showDuplicate) _buildDuplicateOverlay(),
-      ]),
-    );
-  }
-
-  // ── Session picker ────────────────────────────────────────
-  void _showClosedSessionOptions(AuditSession s) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            child: Text(s.name,
-                style: const TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.w700)),
-          ),
-          ListTile(
-            leading: const Icon(Icons.lock_open_rounded, color: Colors.green),
-            title: const Text('Reopen Session'),
-            onTap: () async {
-              Navigator.pop(ctx);
-              try {
-                await DbService.reopenAuditSession(s.id);
-                _loadSessions();
-              } catch (e) {
-                if (mounted) _showSnack('Failed to reopen: $e', error: true);
-              }
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete_outline_rounded, color: Colors.red),
-            title: const Text('Delete Session',
-                style: TextStyle(color: Colors.red)),
-            onTap: () async {
-              Navigator.pop(ctx);
-              final confirm = await showDialog<bool>(
-                context: context,
-                builder: (dCtx) => AlertDialog(
-                  title: const Text('Delete Session?'),
-                  content: Text(
-                      'Delete "${s.name}" and all its counts? This cannot be undone.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(dCtx, false),
-                        child: const Text('Cancel')),
-                    ElevatedButton(
-                        onPressed: () => Navigator.pop(dCtx, true),
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red,
-                            foregroundColor: Colors.white),
-                        child: const Text('Delete')),
-                  ],
-                ),
-              );
-              if (confirm == true) {
-                try {
-                  await DbService.deleteAuditSession(s.id);
-                  _loadSessions();
-                } catch (e) {
-                  if (mounted) _showSnack('Failed to delete: $e', error: true);
-                }
-              }
-            },
-          ),
-          const SizedBox(height: 8),
-        ]),
       ),
     );
   }
 
-  Widget _buildSessionPicker() => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      const Text('SELECT SESSION',
-          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-              letterSpacing: 1.2, color: Colors.black45)),
-      const SizedBox(height: 8),
-      ..._sessions.map((s) => _SessionCard(
-        s,
-        onTap: s.isOpen ? () => _selectSession(s) : null,
-        onLongPress: !s.isOpen ? () => _showClosedSessionOptions(s) : null,
-      )),
-      const SizedBox(height: 16),
-      ElevatedButton.icon(
-        onPressed: _showNewSession,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('New Session',
-            style: TextStyle(fontWeight: FontWeight.w700)),
-        style: ElevatedButton.styleFrom(
-            backgroundColor: kYellow, foregroundColor: Colors.black,
-            padding: const EdgeInsets.symmetric(vertical: 14)),
-      ),
-    ],
-  );
-
-  // ── Main scan UI ──────────────────────────────────────────
-  Widget _buildScanUI() => Column(children: [
-    // Stats bar
-    Container(
-      color: kDark,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(children: [
-        _StatChip(label: 'PARTS',  value: '$_totalParts'),
-        const SizedBox(width: 16),
-        _StatChip(label: 'PIECES', value: '$_totalPieces'),
-        const Spacer(),
-        TextButton(
-          onPressed: () async {
-            try { await DbService.syncPendingScans(); } catch (_) {}
-            if (!mounted) return;
-            setState(() => _activeSession = null);
-            _loadSessions();
-          },
-          child: const Text('CHANGE SESSION',
-              style: TextStyle(color: kYellow, fontSize: 11)),
-        ),
-      ]),
-    ),
-
-    // Camera
-    SizedBox(
-      height: 180,
-      child: MobileScanner(
-        controller: _camera!,
-        onDetect: (capture) {
-          final raw = capture.barcodes.firstOrNull?.rawValue;
-          if (raw != null) _onScan(raw);
-        },
-      ),
-    ),
-
-    // Result card
-    Expanded(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: _lastPartNo == null
-            ? _buildIdleCard()
-            : _buildResultCard(),
-      ),
-    ),
-
-    SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 80),
-        child: Row(children: [
-          Expanded(child: OutlinedButton.icon(
-            onPressed: _showManualEntry,
-            icon: const Icon(Icons.keyboard_rounded, size: 18),
-            label: const Text('QR DAMAGED?',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                side: const BorderSide(color: Colors.black26)),
-          )),
-        ]),
-      ),
-    ),
-  ]);
-
-  Widget _buildIdleCard() => Container(
-    padding: const EdgeInsets.all(24),
-    decoration: BoxDecoration(color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.black12)),
-    child: const Column(children: [
-      Icon(Icons.qr_code_scanner_rounded, size: 56, color: Colors.black26),
-      SizedBox(height: 12),
-      Text('Scan a Hero box QR code',
-          style: TextStyle(fontSize: 18, color: Colors.black45,
-              fontWeight: FontWeight.w500)),
-      SizedBox(height: 4),
-      Text('Camera above + Honeywell scanner supported',
-          style: TextStyle(fontSize: 12, color: Colors.black38)),
-    ]),
-  );
-
-  Widget _buildResultCard() {
-    final count = _counts[_lastPartNo!]?.length ?? 0;
-    return Container(
-      decoration: BoxDecoration(color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.black12)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // Part header
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: const BoxDecoration(
-              color: Color(0xFFF5C800),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(15))),
-          child: Row(children: [
-            Expanded(child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_lastPartNo!,
-                  style: const TextStyle(fontSize: 13,
-                      fontFamily: 'monospace', fontWeight: FontWeight.w700)),
-              if (_lastPartName != null)
-                Text(_lastPartName!, style: const TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.w600)),
-            ])),
-          ]),
-        ),
-
-        // Count
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-          child: Row(children: [
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('SESSION COUNT',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2, color: Colors.black45)),
-              Text('$count',
-                  style: const TextStyle(fontSize: 56,
-                      fontWeight: FontWeight.w900, color: kDark, height: 1.0)),
-              const Text('pieces',
-                  style: TextStyle(fontSize: 14, color: Colors.black45)),
-            ]),
-          ]),
-        ),
-
-        const Divider(height: 1),
-
-        // Bin location
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Row(children: [
-              Text('📦  PUT BACK IN:',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
-                      letterSpacing: 0.5)),
-            ]),
-            const SizedBox(height: 10),
-            if (_lastBins.isEmpty)
-              const Text('No bin assigned',
-                  style: TextStyle(fontSize: 14, color: Colors.black38))
-            else
-              Wrap(spacing: 8, runSpacing: 8,
-                  children: _lastBins.map((b) => _BinChip(b)).toList()),
-          ]),
-        ),
-      ]),
-    );
-  }
-
-  // ── Duplicate overlay ─────────────────────────────────────
-  Widget _buildDuplicateOverlay() => Positioned.fill(
-    child: Container(
-      color: const Color(0xFFEF4444).withValues(alpha: 0.92),
-      child: SafeArea(child: Column(
-          mainAxisAlignment: MainAxisAlignment.center, children: [
-        const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 72),
-        const SizedBox(height: 16),
-        const Text('ALREADY SCANNED!',
-            style: TextStyle(color: Colors.white, fontSize: 28,
-                fontWeight: FontWeight.w900)),
-        const SizedBox(height: 8),
-        const Text('Same box scanned twice?',
-            style: TextStyle(color: Colors.white70, fontSize: 16)),
-        const SizedBox(height: 8),
-        Text('Serial: $_dupSerial',
-            style: const TextStyle(color: Colors.white70,
-                fontSize: 13, fontFamily: 'monospace')),
-        const SizedBox(height: 40),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          SizedBox(width: 160, child: ElevatedButton(
-            onPressed: () => setState(() => _showDuplicate = false),
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: const Color(0xFFEF4444),
-                padding: const EdgeInsets.symmetric(vertical: 16)),
-            child: const Text('CANCEL',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-          )),
-          const SizedBox(width: 16),
-          SizedBox(width: 160, child: ElevatedButton(
-            onPressed: () => _commitScan(_dupPartNo, null),
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white24,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16)),
-            child: const Text('COUNT ANYWAY',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-          )),
-        ]),
-        const SizedBox(height: 16),
-        // Clarification note
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 32),
-          child: Text(
-            'The serial number is only used to detect duplicate boxes.\n'
-            'It does not affect GRN or order picking.',
-            style: TextStyle(color: Colors.white38, fontSize: 11),
-            textAlign: TextAlign.center,
-          ),
-        ),
-      ])),
-    ),
-  );
-}
-
-// ── Small widgets ──────────────────────────────────────────────
-
-class _SessionCard extends StatefulWidget {
-  final AuditSession s;
-  final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
-  const _SessionCard(this.s, {this.onTap, this.onLongPress});
-
-  @override
-  State<_SessionCard> createState() => _SessionCardState();
-}
-
-class _SessionCardState extends State<_SessionCard> {
-  int? _localCount;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadLocalCount();
-  }
-
-  @override
-  void didUpdateWidget(_SessionCard old) {
-    super.didUpdateWidget(old);
-    if (old.s.id != widget.s.id) _loadLocalCount();
-  }
-
-  Future<void> _loadLocalCount() async {
-    final prefs = await SharedPreferences.getInstance();
-    final v = prefs.getInt('audit_local_count_${widget.s.id}');
-    if (v != null && mounted) setState(() => _localCount = v);
-  }
-
-  static String _fmtDate(String iso) {
-    try {
-      final dt = DateTime.parse(iso).toLocal();
-      return '${dt.day}/${dt.month}/${dt.year}';
-    } catch (_) {
-      return iso.length >= 10 ? iso.substring(0, 10) : iso;
+  Widget _buildBody() {
+    switch (_phase) {
+      case _Phase.selectSession: return _buildSelectSession();
+      case _Phase.scanShelf:     return _buildScanShelf();
+      case _Phase.scanParts:     return _buildScanParts();
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.s;
-    final displayPieces = _localCount ?? s.totalPieces;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-              color: s.isOpen
-                  ? Colors.green.withValues(alpha: 0.4)
-                  : Colors.black12)),
-      child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: widget.onTap,
-          onLongPress: widget.onLongPress,
-          child: Padding(padding: const EdgeInsets.all(14),
-              child: Row(children: [
-            Container(width: 4, height: 52,
-                decoration: BoxDecoration(
-                    color: s.isOpen ? Colors.green : Colors.grey,
-                    borderRadius: BorderRadius.circular(2))),
-            const SizedBox(width: 12),
-            Expanded(child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(s.name, style: const TextStyle(
-                  fontSize: 15, fontWeight: FontWeight.w700)),
-              Text('${s.partsCounted} parts · $displayPieces pieces',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-              const SizedBox(height: 2),
-              Text(_fmtDate(s.createdAt),
-                  style: const TextStyle(fontSize: 11, color: Colors.black38)),
-            ])),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+  // ── Phase 1: select session ───────────────────────────────
+  Widget _buildSelectSession() {
+    return Column(children: [
+      _appBar('AUDIT', onBack: () => Navigator.pop(context)),
+      Expanded(child: _loadingSessions
+        ? const Center(child: CircularProgressIndicator(color: kYellow))
+        : ListView(padding: const EdgeInsets.all(16), children: [
+            PrimaryBtn(
+              label: '+ NEW SESSION',
+              onTap: _showCreateSession),
+            const SizedBox(height: 20),
+            if (_sessions.isEmpty)
+              const Center(child: Padding(
+                padding: EdgeInsets.only(top: 40),
+                child: Text('No open sessions',
+                  style: TextStyle(color: kMuted, fontSize: 16))))
+            else ...[
+              const Text('OPEN SESSIONS',
+                style: TextStyle(fontSize: 12, color: kMuted,
+                  fontWeight: FontWeight.w700, letterSpacing: 1.5)),
+              const SizedBox(height: 12),
+              ..._sessions.map((s) => _SessionTile(
+                name:   s['name'] as String,
+                parts:  s['parts_counted'] as int,
+                pieces: s['total_pieces'] as int,
+                onTap:  () => _selectSession(
+                    s['id'] as String, s['name'] as String),
+              )),
+            ],
+          ])),
+    ]);
+  }
+
+  // ── Phase 2: scan shelf ───────────────────────────────────
+  Widget _buildScanShelf() {
+    return Column(children: [
+      _appBar('AUDIT · ${_sessionName ?? ''}',
+        onBack: () => setState(() => _phase = _Phase.selectSession)),
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
               Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                      color: (s.isOpen ? Colors.green : Colors.grey)
-                          .withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(20)),
-                  child: Text(s.status, style: TextStyle(
-                      fontSize: 10, fontWeight: FontWeight.w700,
-                      color: s.isOpen ? Colors.green : Colors.grey))),
-              if (!s.isOpen) ...[
-                const SizedBox(height: 4),
-                const Text('long press',
-                    style: TextStyle(fontSize: 9, color: Colors.black26)),
-              ],
-            ]),
-          ]))),
+                width: double.infinity,
+                padding: const EdgeInsets.all(32),
+                decoration: BoxDecoration(
+                  color: kCard,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: kYellow, width: 2)),
+                child: const Column(children: [
+                  Text('📦', style: TextStyle(fontSize: 64)),
+                  SizedBox(height: 16),
+                  Text('SCAN SHELF QR',
+                    style: TextStyle(fontSize: 28,
+                      fontWeight: FontWeight.w900,
+                      color: kYellow, letterSpacing: 1)),
+                  SizedBox(height: 8),
+                  Text(
+                    'Point scanner at the shelf label\n'
+                    'to start counting this shelf',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 15, color: kMuted)),
+                ])),
+              const SizedBox(height: 32),
+              GhostBtn(
+                label: 'ENTER SHELF MANUALLY',
+                borderColor: kMuted,
+                onTap: () => _showManualShelf()),
+            ],
+          ),
+        ),
+      ),
+    ]);
+  }
+
+  void _showManualShelf() async {
+    final ctrl = TextEditingController();
+    final val = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: kCard,
+        title: const Text('Enter Shelf ID',
+          style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: ctrl, autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          style: const TextStyle(
+            color: Colors.white, fontFamily: 'monospace', fontSize: 20),
+          decoration: const InputDecoration(
+            hintText: 'e.g. SHELF-A1',
+            hintStyle: TextStyle(color: kMuted))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context),
+            child: const Text('CANCEL',
+              style: TextStyle(color: kMuted))),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, ctrl.text.trim()),
+            child: const Text('OK')),
+        ],
+      ),
     );
+    if (val != null && val.isNotEmpty) {
+      await _onShelfScanned(val);
+    }
+  }
+
+  // ── Phase 3: scan parts ───────────────────────────────────
+  Widget _buildScanParts() {
+    final totalPieces = _serials.length;
+    final totalParts  = _counts.length;
+    final wrongCount  = _wrongShelf.length;
+
+    return Column(children: [
+      _appBar('AUDIT · ${_sessionName ?? ''}',
+        onBack: () => setState(() {
+          _phase = _Phase.scanShelf;
+          _showDup = false;
+        })),
+
+      // Shelf banner
+      Container(
+        color: kSurface,
+        padding: const EdgeInsets.symmetric(
+          horizontal: 16, vertical: 10),
+        child: Row(children: [
+          const Icon(Icons.shelves, color: kYellow, size: 18),
+          const SizedBox(width: 8),
+          Text('SHELF: $_currentShelf',
+            style: const TextStyle(
+              fontSize: 16, fontWeight: FontWeight.w800,
+              color: kYellow, fontFamily: 'monospace')),
+          const Spacer(),
+          GestureDetector(
+            onTap: () => setState(() {
+              _phase   = _Phase.scanShelf;
+              _showDup = false;
+            }),
+            child: const Text('CHANGE',
+              style: TextStyle(
+                fontSize: 13, color: kMuted,
+                decoration: TextDecoration.underline))),
+        ])),
+
+      // Counts summary
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Row(children: [
+          _CountChip(label: 'PARTS',  value: totalParts,  color: kYellow),
+          const SizedBox(width: 10),
+          _CountChip(label: 'PIECES', value: totalPieces, color: kSuccess),
+          if (wrongCount > 0) ...[
+            const SizedBox(width: 10),
+            _CountChip(label: 'WRONG SHELF',
+              value: wrongCount, color: kError),
+          ],
+        ])),
+
+      // Duplicate warning
+      if (_showDup) Container(
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: kWarning.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: kWarning)),
+        child: Row(children: [
+          const Icon(Icons.repeat, color: kWarning, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(
+            'ALREADY SCANNED: $_dupPartNo',
+            style: const TextStyle(
+              color: kWarning, fontWeight: FontWeight.w700,
+              fontSize: 15))),
+          GestureDetector(
+            onTap: () => setState(() => _showDup = false),
+            child: const Icon(Icons.close, color: kWarning, size: 18)),
+        ])),
+
+      // Manual entry
+      if (_manualMode) Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Row(children: [
+          Expanded(child: TextField(
+            controller: _manualCtrl,
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            style: const TextStyle(
+              color: Colors.white, fontFamily: 'monospace', fontSize: 18),
+            decoration: InputDecoration(
+              hintText: 'Paste or type barcode',
+              hintStyle: const TextStyle(color: kMuted),
+              filled: true, fillColor: kCard,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(kBtnRadius),
+                borderSide: BorderSide.none)),
+            onSubmitted: (_) => _submitManual())),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: _submitManual,
+            child: Container(
+              width: 56, height: 56,
+              decoration: BoxDecoration(
+                color: kYellow,
+                borderRadius: BorderRadius.circular(kBtnRadius)),
+              child: const Icon(Icons.check_rounded,
+                color: Colors.black, size: 28))),
+        ])),
+
+      // Recent scans list
+      Expanded(
+        child: _counts.isEmpty
+          ? const Center(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('🔍', style: TextStyle(fontSize: 56)),
+                SizedBox(height: 12),
+                Text('Scan a part barcode',
+                  style: TextStyle(
+                    fontSize: 18, color: kMuted,
+                    fontWeight: FontWeight.w600)),
+                SizedBox(height: 4),
+                Text('or enter it manually below',
+                  style: TextStyle(fontSize: 14, color: kMuted)),
+              ]))
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
+              children: [
+                ..._counts.entries.map((e) {
+                  final isWrong = _wrongShelf
+                      .any((w) => w['part_no'] == e.key);
+                  return _PartCountRow(
+                    partNo: e.key,
+                    count:  e.value,
+                    wrong:  isWrong);
+                }).toList().reversed,
+              ])),
+
+      // Bottom actions
+      Container(
+        color: kSurface,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Row(children: [
+          Expanded(child: GhostBtn(
+            label: _manualMode ? 'CANCEL' : 'MANUAL ENTRY',
+            borderColor: kMuted,
+            onTap: () => setState(() {
+              _manualMode = !_manualMode;
+              if (_manualMode) {
+                WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => _manualCtrl.clear());
+              } else {
+                _focusNode.requestFocus();
+              }
+            }))),
+          const SizedBox(width: 12),
+          Expanded(child: PrimaryBtn(
+            label: 'END SESSION',
+            color: kSuccess,
+            onTap: _endSession)),
+        ])),
+    ]);
+  }
+
+  // ── Shared app bar ────────────────────────────────────────
+  Widget _appBar(String title, {VoidCallback? onBack}) => Container(
+    color: kSurface,
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    child: Row(children: [
+      IconButton(
+        icon: const Icon(Icons.arrow_back, color: Colors.white),
+        onPressed: onBack ?? () => Navigator.pop(context)),
+      Expanded(child: Text(title,
+        style: const TextStyle(
+          fontSize: 14, fontWeight: FontWeight.w700,
+          color: Colors.white, letterSpacing: 0.5))),
+      if (_phase == _Phase.scanParts)
+        IconButton(
+          icon: const Icon(Icons.warning_amber_rounded,
+            color: kWarning),
+          tooltip: '${_wrongShelf.length} wrong-shelf',
+          onPressed: _wrongShelf.isEmpty
+            ? null : _showWrongShelfList),
+    ]));
+
+  void _showWrongShelfList() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: kCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (_) => Column(children: [
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('WRONG SHELF PARTS',
+            style: TextStyle(
+              fontSize: 14, fontWeight: FontWeight.w800,
+              color: kWarning, letterSpacing: 1.5))),
+        Expanded(child: ListView(
+          children: _wrongShelf.map((w) => ListTile(
+            leading: const Icon(Icons.warning_amber_rounded,
+              color: kWarning),
+            title: Text(w['part_no'] as String,
+              style: const TextStyle(
+                color: Colors.white, fontFamily: 'monospace',
+                fontWeight: FontWeight.w700)),
+            subtitle: Text('Serial: ${w['serial']}',
+              style: const TextStyle(color: kMuted, fontSize: 12)),
+          )).toList())),
+      ]));
   }
 }
 
-class _StatChip extends StatelessWidget {
-  final String label, value;
-  const _StatChip({required this.label, required this.value});
+// ── Sub-widgets ───────────────────────────────────────────────
+
+class _SessionTile extends StatelessWidget {
+  final String name;
+  final int parts, pieces;
+  final VoidCallback onTap;
+  const _SessionTile({required this.name, required this.parts,
+    required this.pieces, required this.onTap});
+
   @override
-  Widget build(BuildContext context) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Text(label, style: const TextStyle(fontSize: 10,
-        color: Colors.white54, letterSpacing: 1)),
-    Text(value, style: const TextStyle(fontSize: 22,
-        fontWeight: FontWeight.w800, color: Colors.white)),
-  ]);
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: kYellow.withValues(alpha: 0.3), width: 1.5)),
+      child: Row(children: [
+        const Icon(Icons.inventory_2_outlined,
+          color: kYellow, size: 28),
+        const SizedBox(width: 12),
+        Expanded(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(name, style: const TextStyle(
+              fontSize: 16, fontWeight: FontWeight.w700,
+              color: Colors.white)),
+            const SizedBox(height: 2),
+            Text('$parts parts · $pieces pieces',
+              style: const TextStyle(
+                fontSize: 12, color: kMuted)),
+          ])),
+        const Icon(Icons.chevron_right, color: kMuted),
+      ])),
+  );
 }
 
-class _BinChip extends StatelessWidget {
-  final BinInfo bin;
-  const _BinChip(this.bin);
+class _CountChip extends StatelessWidget {
+  final String label;
+  final int value;
+  final Color color;
+  const _CountChip({required this.label,
+    required this.value, required this.color});
 
   @override
   Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: color.withValues(alpha: 0.4))),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text('$value',
+        style: TextStyle(
+          fontSize: 24, fontWeight: FontWeight.w900, color: color)),
+      Text(label,
+        style: const TextStyle(
+          fontSize: 10, color: kMuted,
+          fontWeight: FontWeight.w700, letterSpacing: 1)),
+    ]));
+}
+
+class _PartCountRow extends StatelessWidget {
+  final String partNo;
+  final int count;
+  final bool wrong;
+  const _PartCountRow({required this.partNo,
+    required this.count, required this.wrong});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 8),
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
     decoration: BoxDecoration(
-        color: kYellow.withValues(alpha: 0.15),
-        border: Border.all(color: kYellow, width: 1.5),
-        borderRadius: BorderRadius.circular(10)),
-    child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text(bin.displayLabel,
-          style: const TextStyle(fontSize: 28,
-              fontWeight: FontWeight.w900, color: kDark)),
-      if (bin.rack != null)
-        Text('Rack ${bin.rack}',
-            style: const TextStyle(fontSize: 12, color: Colors.black54)),
-    ]),
-  );
+      color: wrong
+        ? kError.withValues(alpha: 0.08)
+        : kCard,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(
+        color: wrong
+          ? kError.withValues(alpha: 0.4)
+          : kBorder)),
+    child: Row(children: [
+      if (wrong)
+        const Padding(
+          padding: EdgeInsets.only(right: 8),
+          child: Icon(Icons.warning_amber_rounded,
+            color: kError, size: 16)),
+      Expanded(child: Text(partNo,
+        style: TextStyle(
+          fontSize: 16, fontWeight: FontWeight.w700,
+          color: wrong ? kError : Colors.white,
+          fontFamily: 'monospace'))),
+      Container(
+        width: 40, height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: wrong
+            ? kError.withValues(alpha: 0.15)
+            : kYellow.withValues(alpha: 0.12),
+          shape: BoxShape.circle),
+        child: Text('$count',
+          style: TextStyle(
+            fontSize: 18, fontWeight: FontWeight.w900,
+            color: wrong ? kError : kYellow))),
+    ]));
 }

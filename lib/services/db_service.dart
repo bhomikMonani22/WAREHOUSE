@@ -1,7 +1,8 @@
 // lib/services/db_service.dart
-// All Supabase calls — stock count + GRN
-// Project: wqdpvalgkfqyfntalfxd (same as billing app)
+// Merged: all existing methods + new idempotent + syncItem.
 
+import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
 import 'local_cache_service.dart';
@@ -9,13 +10,8 @@ import 'local_cache_service.dart';
 SupabaseClient get _db  => Supabase.instance.client;
 String?        get _uid => _db.auth.currentUser?.id;
 
-// ── Sync result ───────────────────────────────────────────────
-class SyncResult {
-  final int synced, failed;
-  const SyncResult({required this.synced, required this.failed});
-}
-
 class DbService {
+  static final _rand = Random.secure();
 
   // ══ AUTH ════════════════════════════════════════════════════
   static Future<void> signIn(String email, String password) =>
@@ -68,12 +64,19 @@ class DbService {
         .eq('part_no', partNo)
         .maybeSingle();
     if (res == null) return null;
-    for (final col in ['b_parts_name','manual_desc',
-                       'market_name','official_desc']) {
+    for (final col in ['b_parts_name', 'manual_desc',
+                       'market_name', 'official_desc']) {
       final v = res[col] as String?;
       if (v != null && v.isNotEmpty) return v;
     }
     return null;
+  }
+
+  static Future<Map<String, dynamic>?> lookupPart(String partNo) async {
+    return await _db.from('parts_master')
+        .select('part_no,b_parts_name,market_name,stock_qty,mrp,dlc,bin1')
+        .eq('part_no', partNo)
+        .maybeSingle();
   }
 
   // ══ STOCK COUNT — SESSIONS ═══════════════════════════════════
@@ -159,6 +162,14 @@ class DbService {
     if (status != null) q = q.eq('status', status);
     final res = await q.order('created_at', ascending: false);
     return res.map((e) => GrnHeader.fromMap(e)).toList();
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchOpenGrns() async {
+    final r = await _db.from('grn_headers')
+        .select('*, grn_lines(*)')
+        .eq('status', 'OPEN')
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(r);
   }
 
   static Future<GrnHeader> createGrn({
@@ -252,10 +263,8 @@ class DbService {
       'was_bypassed':  wasBypassed,
       'bypass_reason': bypassReason,
     });
-    // DB trigger sync_grn_line_qty fires automatically
   }
 
-  /// Named alias used by syncPendingScans.
   static Future<void> insertGrnMovement({
     required String grnId,
     required String grnLineId,
@@ -276,6 +285,36 @@ class DbService {
         upiSerial:    upiSerial,
         wasBypassed:  wasManual,
       );
+
+  static Future<void> insertGrnMovementIdempotent({
+    required String grnId,
+    required String grnLineId,
+    required String partNo,
+    String? binQrCode,
+    required double qtyPlaced,
+    String? uniqueSerial,
+    bool wasManual = false,
+    required String deviceLabel,
+  }) async {
+    final key = uniqueSerial != null
+      ? 'grn_${grnLineId}_$uniqueSerial'
+      : 'grn_${grnLineId}_manual_'
+        '${DateTime.now().millisecondsSinceEpoch}_'
+        '${_rand.nextInt(99999)}';
+
+    await _db.from('grn_movements').upsert({
+      'idempotency_key': key,
+      'grn_id':          grnId,
+      'grn_line_id':     grnLineId,
+      'part_no':         partNo,
+      'bin_qr_code':     binQrCode,
+      'qty_placed':      qtyPlaced,
+      'upi_serial':      uniqueSerial,
+      'was_bypassed':    wasManual,
+      'device_label':    deviceLabel,
+      if (_uid != null) 'scanned_by': _uid,
+    }, onConflict: 'idempotency_key', ignoreDuplicates: true);
+  }
 
   static RealtimeChannel subscribeToGrnLines(
       String grnId, void Function(List<GrnLine>) onUpdate) =>
@@ -308,14 +347,16 @@ class DbService {
   static Future<List<AuditSession>> fetchAuditSessions() async {
     final res = await _db.from('audit_summary').select()
         .order('created_at', ascending: false);
-    return (res as List).map((e) => AuditSession.fromMap(e as Map<String, dynamic>)).toList();
+    return (res as List).map((e) =>
+        AuditSession.fromMap(e as Map<String, dynamic>)).toList();
   }
 
   static Future<AuditSession> createAuditSession(String name) async {
     final res = await _db.from('audit_sessions')
         .insert({'name': name, if (_uid != null) 'created_by': _uid})
         .select().single();
-    return AuditSession.fromMap({...res, 'parts_counted': 0, 'total_pieces': 0});
+    return AuditSession.fromMap(
+        {...res, 'parts_counted': 0, 'total_pieces': 0});
   }
 
   static Future<void> closeAuditSession(String id) async {
@@ -338,21 +379,17 @@ class DbService {
     await _db.from('audit_sessions').delete().eq('id', id);
   }
 
-  /// Returns the most recently closed audit session {id, name, closed_at},
-  /// or null if none exists.
-  static Future<Map<String, dynamic>?> fetchLatestClosedAuditSession() async {
-    final res = await _db
+  static Future<Map<String, dynamic>?> fetchLatestClosedAuditSession()
+      async {
+    return await _db
         .from('audit_sessions')
         .select('id,name,closed_at')
         .eq('status', 'CLOSED')
         .order('closed_at', ascending: false)
         .limit(1)
         .maybeSingle();
-    return res;
   }
 
-  /// Returns part_no → row count from audit_counts for [sessionId]
-  /// filtered to [partNos].
   static Future<Map<String, int>> fetchAuditCountsForParts(
       String sessionId, List<String> partNos) async {
     if (partNos.isEmpty) return {};
@@ -369,7 +406,6 @@ class DbService {
     return counts;
   }
 
-  /// Returns [{part_no, name, stock_qty}] for the given part numbers.
   static Future<List<Map<String, dynamic>>> fetchPartsWithStock(
       List<String> partNos) async {
     if (partNos.isEmpty) return [];
@@ -391,21 +427,38 @@ class DbService {
     return res != null;
   }
 
+  /// Upserts an audit count. Supports both old (no serial) and new
+  /// (with serial + shelf tracking) call sites.
   static Future<void> insertAuditCount({
     required String sessionId,
     required String partNo,
     String? partName,
     String? uniqueSerial,
     String? deviceLabel,
+    String? shelfQr,
+    bool wrongShelf = false,
   }) async {
-    await _db.from('audit_counts').insert({
-      'session_id':    sessionId,
-      'part_no':       partNo,
-      'part_name':     partName,
-      'unique_serial': uniqueSerial,
-      if (_uid != null) 'scanned_by': _uid,
-      'device_label':  deviceLabel,
-    });
+    if (uniqueSerial != null) {
+      await _db.from('audit_counts').upsert({
+        'session_id':    sessionId,
+        'part_no':       partNo,
+        'unique_serial': uniqueSerial,
+        'shelf_qr':      shelfQr,
+        'wrong_shelf':   wrongShelf,
+        'device_label':  deviceLabel,
+        if (_uid != null) 'scanned_by': _uid,
+      }, onConflict: 'session_id,unique_serial',
+        ignoreDuplicates: true);
+    } else {
+      await _db.from('audit_counts').insert({
+        'session_id':    sessionId,
+        'part_no':       partNo,
+        'part_name':     partName,
+        'unique_serial': uniqueSerial,
+        if (_uid != null) 'scanned_by': _uid,
+        'device_label':  deviceLabel,
+      });
+    }
   }
 
   static Future<Map<String, int>> getAuditCountsForSession(
@@ -421,7 +474,6 @@ class DbService {
     return counts;
   }
 
-  /// Fetches raw audit count rows — used for Excel export and session reload.
   static Future<List<Map<String, dynamic>>> fetchAuditCountsRaw(
       String sessionId) async {
     try {
@@ -432,7 +484,6 @@ class DbService {
           .order('part_no');
       return List<Map<String, dynamic>>.from(res as List);
     } catch (_) {
-      // Offline fallback — read from pending queue
       final pending = LocalCacheService.getAllPendingScans();
       return pending.values
           .where((v) =>
@@ -448,7 +499,8 @@ class DbService {
     final res = await _db.from('pick_lists').select()
         .neq('status', 'DONE').neq('status', 'CANCELLED')
         .order('created_at', ascending: false);
-    return (res as List).map((e) => PickList.fromMap(e as Map<String, dynamic>)).toList();
+    return (res as List).map((e) =>
+        PickList.fromMap(e as Map<String, dynamic>)).toList();
   }
 
   static Future<List<PickListLine>> fetchPickListLines(
@@ -456,7 +508,8 @@ class DbService {
     final res = await _db.from('pick_list_lines').select()
         .eq('pick_list_id', pickListId)
         .order('status');
-    return (res as List).map((e) => PickListLine.fromMap(e as Map<String, dynamic>)).toList();
+    return (res as List).map((e) =>
+        PickListLine.fromMap(e as Map<String, dynamic>)).toList();
   }
 
   static Future<void> claimPickList(
@@ -464,6 +517,42 @@ class DbService {
     await _db.from('pick_lists').update({
       'status': 'IN_PROGRESS',
     }).eq('id', pickListId);
+  }
+
+  static Future<bool> claimPickLine(
+      String lineId, String deviceLabel) async {
+    try {
+      final result = await _db.rpc('claim_pick_line', params: {
+        'p_line_id': lineId,
+        'p_device':  deviceLabel,
+      });
+      if (result != true) {
+        debugPrint('[Claim] FAILED line $lineId by $deviceLabel');
+      }
+      return result == true;
+    } catch (e) {
+      debugPrint('[Claim] ERROR line $lineId: $e');
+      return false;
+    }
+  }
+
+  static Future<void> extendClaim(
+      String lineId, String deviceLabel) async {
+    await _db.from('pick_list_lines')
+      .update({'claimed_at': DateTime.now().toIso8601String()})
+      .eq('id', lineId)
+      .eq('claimed_by_device', deviceLabel);
+  }
+
+  static Future<void> releaseClaim(String lineId) async {
+    await _db.from('pick_list_lines')
+      .update({'claimed_by_device': null, 'claimed_at': null})
+      .eq('id', lineId);
+  }
+
+  static Future<void> releaseStalePickClaims() async {
+    try { await _db.rpc('release_stale_claims'); }
+    catch (e) { debugPrint('[DB] releaseStale: $e'); }
   }
 
   static Future<void> insertPickScan({
@@ -489,6 +578,34 @@ class DbService {
     });
   }
 
+  static Future<void> insertPickScanIdempotent({
+    required String pickListId,
+    required String lineId,
+    required String partNo,
+    String? uniqueSerial,
+    double qty = 1,
+    bool wasManual = false,
+    required String deviceLabel,
+  }) async {
+    final key = uniqueSerial != null
+      ? 'pick_${lineId}_$uniqueSerial'
+      : 'pick_${lineId}_manual_'
+        '${DateTime.now().millisecondsSinceEpoch}_'
+        '${_rand.nextInt(99999)}';
+
+    await _db.from('pick_list_scans').upsert({
+      'idempotency_key': key,
+      'pick_list_id':    pickListId,
+      'line_id':         lineId,
+      'part_no':         partNo,
+      'unique_serial':   uniqueSerial,
+      'qty':             qty,
+      'was_manual':      wasManual,
+      'device_label':    deviceLabel,
+      if (_uid != null) 'scanned_by': _uid,
+    }, onConflict: 'idempotency_key', ignoreDuplicates: true);
+  }
+
   static Future<void> completePickList(String pickListId) async {
     await _db.from('pick_lists').update({
       'status': 'DONE', 'updated_at': DateTime.now().toIso8601String(),
@@ -496,7 +613,8 @@ class DbService {
   }
 
   static RealtimeChannel subscribeToPickLines(
-      String pickListId, void Function(List<PickListLine>) onUpdate) =>
+      String pickListId,
+      void Function(List<PickListLine>) onUpdate) =>
     _db.channel('pick_$pickListId')
         .onPostgresChanges(
           event:  PostgresChangeEvent.all,
@@ -517,7 +635,8 @@ class DbService {
     final res = await _db.from('device_sessions').select()
         .gte('last_seen_at', cutoff.toIso8601String())
         .order('last_seen_at', ascending: false);
-    return (res as List).map((e) => DeviceSession.fromMap(e as Map<String, dynamic>)).toList();
+    return (res as List).map((e) =>
+        DeviceSession.fromMap(e as Map<String, dynamic>)).toList();
   }
 
   // ══ OPEN COUNT BADGES ════════════════════════════════════════
@@ -534,77 +653,47 @@ class DbService {
   }
 
   // ══ OFFLINE — DOWNLOAD & CACHE ═══════════════════════════════
-
-  /// Downloads a complete GRN with all supporting data in one go.
-  /// Call this when picker taps a GRN. After this, everything works offline.
   static Future<void> downloadAndCacheGrn(String grnId) async {
-    // 1. Fetch GRN header
-    final grn = await _db.from('grn_headers')
+    final grn   = await _db.from('grn_headers')
         .select().eq('id', grnId).single();
-
-    // 2. Fetch all lines
     final lines = await _db.from('grn_lines')
         .select().eq('grn_id', grnId).order('created_at');
 
-    // 3. Unique part numbers
     final partNos = (lines as List)
-        .map((l) => l['part_no'] as String)
-        .toSet()
-        .toList();
+        .map((l) => l['part_no'] as String).toSet().toList();
 
-    // 4. Bin locations
     final binRows = await _db
         .from('warehouse_bins')
-        .select('qr_code,label,zone,rack,shelf,bin,primary_part_no,assigned_part_nos')
+        .select('qr_code,label,zone,rack,shelf,bin,'
+                'primary_part_no,assigned_part_nos')
         .inFilter('primary_part_no', partNos)
         .eq('is_active', true);
 
-    // 5. Part names
     final partRows = await _db
         .from('parts_master')
         .select('part_no,b_parts_name,manual_desc,market_name,official_desc')
         .inFilter('part_no', partNos);
 
-    // 6. Build lookup maps
-    final binMap = <String, Map>{};
-    for (final b in binRows as List) {
-      final pn = b['primary_part_no'] as String?;
-      if (pn != null) binMap[pn] = Map.from(b);
-      for (final ap in (b['assigned_part_nos'] as List?) ?? []) {
-        if (!binMap.containsKey(ap)) binMap[ap as String] = Map.from(b);
-      }
-    }
+    final binMap  = _buildBinMap(binRows as List);
+    final nameMap = _buildNameMap(partRows as List);
 
-    final nameMap = <String, String>{};
-    for (final p in partRows as List) {
-      final pn = p['part_no'] as String;
-      for (final col in ['b_parts_name', 'manual_desc', 'market_name', 'official_desc']) {
-        final v = p[col] as String?;
-        if (v != null && v.isNotEmpty) { nameMap[pn] = v; break; }
-      }
-    }
-
-    // 7. Cache everything locally
     await LocalCacheService.cacheGrn(
         Map.from(grn), List.from(lines), binMap, nameMap);
   }
 
-  /// Downloads a complete pick list with all supporting data.
   static Future<void> downloadAndCachePickList(String pickListId) async {
-    final pick = await _db.from('pick_lists')
+    final pick  = await _db.from('pick_lists')
         .select().eq('id', pickListId).single();
-
     final lines = await _db.from('pick_list_lines')
         .select().eq('pick_list_id', pickListId).order('status');
 
     final partNos = (lines as List)
-        .map((l) => l['part_no'] as String)
-        .toSet()
-        .toList();
+        .map((l) => l['part_no'] as String).toSet().toList();
 
     final binRows = await _db
         .from('warehouse_bins')
-        .select('qr_code,label,zone,rack,shelf,bin,primary_part_no,assigned_part_nos')
+        .select('qr_code,label,zone,rack,shelf,bin,'
+                'primary_part_no,assigned_part_nos')
         .inFilter('primary_part_no', partNos)
         .eq('is_active', true);
 
@@ -613,75 +702,75 @@ class DbService {
         .select('part_no,b_parts_name,manual_desc,market_name,official_desc')
         .inFilter('part_no', partNos);
 
-    final binMap = <String, Map>{};
-    for (final b in binRows as List) {
-      final pn = b['primary_part_no'] as String?;
-      if (pn != null) binMap[pn] = Map.from(b);
-      for (final ap in (b['assigned_part_nos'] as List?) ?? []) {
-        if (!binMap.containsKey(ap)) binMap[ap as String] = Map.from(b);
-      }
-    }
-
-    final nameMap = <String, String>{};
-    for (final p in partRows as List) {
-      final pn = p['part_no'] as String;
-      for (final col in ['b_parts_name', 'manual_desc', 'market_name', 'official_desc']) {
-        final v = p[col] as String?;
-        if (v != null && v.isNotEmpty) { nameMap[pn] = v; break; }
-      }
-    }
+    final binMap  = _buildBinMap(binRows as List);
+    final nameMap = _buildNameMap(partRows as List);
 
     await LocalCacheService.cachePickList(
         Map.from(pick), List.from(lines), binMap, nameMap);
   }
 
-  // ══ OFFLINE — SYNC PENDING SCANS ═════════════════════════════
-
-  /// Pushes all queued offline scans to Supabase.
-  static Future<SyncResult> syncPendingScans() async {
-    final pending = LocalCacheService.getAllPendingScans();
-    int synced = 0, failed = 0;
-    for (final entry in pending.entries) {
-      try {
-        final type = entry.value['type'] as String;
-        final data = Map<String, dynamic>.from(entry.value['data'] as Map);
-        switch (type) {
-          case 'audit_count':
-            await insertAuditCount(
-              sessionId:    data['session_id'],
-              partNo:       data['part_no'],
-              partName:     data['part_name'],
-              uniqueSerial: data['unique_serial'],
-              deviceLabel:  data['device_label'],
-            );
-          case 'pick_scan':
-            await insertPickScan(
-              pickListId:   data['pick_list_id'],
-              lineId:       data['line_id'],
-              partNo:       data['part_no'],
-              uniqueSerial: data['unique_serial'],
-              qty:          (data['qty'] as num).toDouble(),
-              wasManual:    data['was_manual'] as bool? ?? false,
-              deviceLabel:  data['device_label'],
-            );
-          case 'grn_movement':
-            await insertGrnMovement(
-              grnId:      data['grn_id'],
-              grnLineId:  data['grn_line_id'],
-              partNo:     data['part_no'],
-              binQrCode:  data['bin_qr_code'] as String? ?? '',
-              binLabel:   data['bin_label']   as String? ?? '',
-              qtyPlaced:  (data['qty_placed'] as num).toDouble(),
-              upiSerial:  data['upi_serial'],
-              wasManual:  data['was_manual'] as bool? ?? false,
-            );
-        }
-        await LocalCacheService.removePendingScan(entry.key);
-        synced++;
-      } catch (_) {
-        failed++;
+  static Map<String, Map> _buildBinMap(List rows) {
+    final m = <String, Map>{};
+    for (final b in rows) {
+      final pn = b['primary_part_no'] as String?;
+      if (pn != null) m[pn] = Map.from(b);
+      for (final ap in (b['assigned_part_nos'] as List?) ?? []) {
+        if (!m.containsKey(ap)) m[ap as String] = Map.from(b);
       }
     }
-    return SyncResult(synced: synced, failed: failed);
+    return m;
+  }
+
+  static Map<String, String> _buildNameMap(List rows) {
+    final m = <String, String>{};
+    for (final p in rows) {
+      final pn = p['part_no'] as String;
+      for (final col in ['b_parts_name', 'manual_desc',
+                         'market_name', 'official_desc']) {
+        final v = p[col] as String?;
+        if (v != null && v.isNotEmpty) { m[pn] = v; break; }
+      }
+    }
+    return m;
+  }
+
+  // ══ SYNC DISPATCHER ══════════════════════════════════════════
+  static Future<void> syncItem(
+      String type, Map<String, dynamic> data) async {
+    switch (type) {
+      case 'grn_movement':
+        await insertGrnMovementIdempotent(
+          grnId:        data['grn_id'],
+          grnLineId:    data['grn_line_id'],
+          partNo:       data['part_no'],
+          binQrCode:    data['bin_qr_code'],
+          qtyPlaced:    (data['qty_placed'] as num).toDouble(),
+          // Handle both old (upi_serial) and new (unique_serial) keys
+          uniqueSerial: data['unique_serial'] as String?
+            ?? data['upi_serial'] as String?,
+          wasManual:    data['was_manual'] ?? false,
+          deviceLabel:  data['device_label'] ?? 'unknown',
+        );
+      case 'pick_scan':
+        await insertPickScanIdempotent(
+          pickListId:   data['pick_list_id'],
+          lineId:       data['line_id'],
+          partNo:       data['part_no'],
+          uniqueSerial: data['unique_serial'],
+          qty:          (data['qty'] as num?)?.toDouble() ?? 1,
+          wasManual:    data['was_manual'] ?? false,
+          deviceLabel:  data['device_label'] ?? 'unknown',
+        );
+      case 'audit_count':
+        await insertAuditCount(
+          sessionId:    data['session_id'],
+          partNo:       data['part_no'],
+          partName:     data['part_name'],
+          uniqueSerial: data['unique_serial'],
+          shelfQr:      data['shelf_qr'],
+          wrongShelf:   data['wrong_shelf'] ?? false,
+          deviceLabel:  data['device_label'] ?? 'unknown',
+        );
+    }
   }
 }

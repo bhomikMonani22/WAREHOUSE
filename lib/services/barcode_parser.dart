@@ -21,6 +21,7 @@ class ParsedPartBarcode {
   final String uniqueSerial; // index[1] — unique per physical piece
   final double mrp;          // index[5]
   final bool isHero;
+  final int moq;             // minimum order qty — extracted via regex
 
   const ParsedPartBarcode({
     required this.raw,
@@ -28,6 +29,7 @@ class ParsedPartBarcode {
     required this.uniqueSerial,
     required this.mrp,
     required this.isHero,
+    this.moq = 1,
   });
 
   bool get isValid => partNo.isNotEmpty;
@@ -69,21 +71,32 @@ class BarcodeParser {
 
   // ── NEW: parse Hero box QR → ParsedPartBarcode ───────────────
   // unique_serial = index[1], part_no = index[3], mrp = index[5]
+  // moq extracted via regex: /0*N/\d{7,} — more reliable than index
   static ParsedPartBarcode? parsePartQr(String raw) {
+    if (!raw.startsWith('D/') && !raw.startsWith('d/')) return null;
     final s = raw.trim();
-    if (!s.contains('/')) return null;
     final parts = s.split('/');
     if (parts.length < 6) return null;
     final partNo = parts[3].trim().toUpperCase();
     final serial = parts[1].trim();
     final mrpStr = parts[5].trim();
     if (partNo.isEmpty || serial.isEmpty) return null;
+
+    // Extract MOQ via regex — more reliable than positional index
+    int moq = 1;
+    final moqMatch = RegExp(r'/0*(\d+)/\d{7,}').firstMatch(s);
+    if (moqMatch != null) {
+      moq = int.tryParse(moqMatch.group(1)!) ?? 1;
+      if (moq <= 0) moq = 1;
+    }
+
     return ParsedPartBarcode(
       raw: s,
       partNo: partNo,
       uniqueSerial: serial,
       mrp: double.tryParse(mrpStr) ?? 0,
-      isHero: s.startsWith('D/') || s.startsWith('d/'),
+      isHero: true,
+      moq: moq,
     );
   }
 

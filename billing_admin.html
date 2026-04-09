@@ -1,0 +1,3162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yantrayug Hero Hub — Billing ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ── Design System ── */
+:root{
+  --bg:#0D0D0D;--surface:#161616;--card:#1E1E1E;--border:#2A2A2A;
+  --y:#F5C800;--y2:#856400;--txt:#F0EEE8;--muted:#888880;
+  --green:#22C55E;--red:#EF4444;--orange:#F97316;--blue:#3B82F6;
+  --font:'IBM Plex Mono',monospace;--sans:'IBM Plex Sans',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:13px}
+body{overflow:hidden}
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+
+/* ── Layout ── */
+#app{display:grid;grid-template-rows:48px 1fr;height:100vh;overflow:hidden}
+
+/* ── Topbar ── */
+#topbar{display:flex;align-items:center;gap:0;background:var(--surface);
+  border-bottom:1px solid var(--border);padding:0 16px;z-index:100}
+.logo{font-family:var(--font);font-size:13px;font-weight:600;color:var(--y);
+  letter-spacing:.08em;margin-right:24px;white-space:nowrap}
+.tabs{display:flex;height:100%}
+.tab{display:flex;align-items:center;gap:6px;padding:0 14px;font-size:12px;
+  font-weight:500;color:var(--muted);background:none;border:none;
+  border-bottom:2px solid transparent;cursor:pointer;
+  transition:color .12s,border-color .12s;white-space:nowrap;
+  font-family:var(--sans);letter-spacing:.02em}
+.tab:hover{color:var(--txt)}
+.tab.on{color:var(--y);border-color:var(--y)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+#conn-status{font-size:11px;font-family:var(--font)}
+.logout-btn{background:none;border:1px solid var(--border);border-radius:4px;
+  color:var(--muted);font-size:11px;padding:4px 10px;cursor:pointer;
+  font-family:var(--font);transition:color .12s,border-color .12s}
+.logout-btn:hover{color:var(--txt);border-color:var(--muted)}
+
+/* ── Panels ── */
+.panel{display:none}
+.panel.on{display:flex;flex-direction:column;height:calc(100vh - 48px);overflow-y:auto}
+.panel-inner{padding:16px;display:flex;flex-direction:column;gap:12px}
+
+/* ── Login ── */
+#p-login{align-items:center;justify-content:center;
+  position:fixed;inset:0;z-index:500;background:var(--bg)}
+#login-box{background:var(--card);border:1px solid var(--border);
+  border-radius:8px;padding:32px;width:360px}
+.login-logo{font-family:var(--font);font-size:18px;font-weight:700;
+  color:var(--y);margin-bottom:4px}
+.login-sub{font-size:12px;color:var(--muted);margin-bottom:24px}
+.lbl{font-size:11px;color:var(--muted);margin-bottom:5px;
+  font-family:var(--font);letter-spacing:.05em}
+.inp{width:100%;background:var(--bg);border:1px solid var(--border);
+  border-radius:4px;color:var(--txt);font-family:var(--font);
+  font-size:13px;padding:9px 12px;outline:none;transition:border-color .12s}
+.inp:focus{border-color:var(--y)}
+.inp-grp{margin-bottom:14px}
+.login-btn{width:100%;background:var(--y);border:none;border-radius:4px;
+  color:#000;font-family:var(--font);font-size:13px;font-weight:700;
+  padding:10px;cursor:pointer;margin-top:6px;transition:opacity .12s}
+.login-btn:hover{opacity:.88}
+#login-err{color:var(--red);font-size:12px;margin-top:8px;
+  font-family:var(--font);display:none}
+
+/* ── Panel header ── */
+.panel-hdr{display:flex;align-items:center;gap:12px;flex-shrink:0;
+  padding:12px 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.panel-title{font-family:var(--font);font-size:13px;font-weight:600;
+  color:var(--y);letter-spacing:.05em}
+.panel-sub{font-size:11px;color:var(--muted);margin-left:auto;font-family:var(--font)}
+
+/* ── Cards ── */
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.card-hdr{display:flex;align-items:center;justify-content:space-between;
+  padding:12px 16px;border-bottom:1px solid var(--border)}
+.card-title{font-family:var(--font);font-size:11px;font-weight:600;
+  color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.card-body{padding:16px}
+
+/* ── Stats row ── */
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.stat-card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:14px 16px}
+.stat-val{font-family:var(--font);font-size:26px;font-weight:700;
+  color:var(--txt);letter-spacing:-.02em;margin-bottom:2px}
+.stat-lbl{font-size:11px;color:var(--muted)}
+.stat-accent{color:var(--y)}
+
+/* ── Buttons ── */
+.btn{background:var(--y);border:none;border-radius:4px;color:#000;
+  font-family:var(--font);font-size:12px;font-weight:700;
+  padding:8px 14px;cursor:pointer;white-space:nowrap;transition:opacity .12s}
+.btn:hover{opacity:.88}
+.btn-ghost{background:none;border:1px solid var(--border);color:var(--muted)}
+.btn-ghost:hover{border-color:var(--y);color:var(--y)}
+.btn-red{background:var(--red);color:#fff}
+.btn-ghost-sm{background:none;border:1px solid var(--border);color:var(--muted);
+  font-size:11px;padding:4px 10px;border-radius:3px;cursor:pointer;font-family:var(--font)}
+.btn-ghost-sm:hover{color:var(--red);border-color:var(--red)}
+
+/* ── Table ── */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+thead th{padding:8px 12px;text-align:left;font-family:var(--font);
+  font-size:10px;font-weight:600;color:var(--muted);letter-spacing:.08em;
+  text-transform:uppercase;border-bottom:1px solid var(--border);
+  white-space:nowrap;background:var(--surface);position:sticky;top:0;z-index:5}
+tbody tr{border-bottom:1px solid rgba(42,42,42,.6);transition:background .08s}
+tbody tr:hover{background:rgba(245,200,0,.04)}
+tbody tr:last-child{border-bottom:none}
+td{padding:9px 12px;vertical-align:middle}
+
+/* ── Badges ── */
+.badge{display:inline-flex;align-items:center;gap:4px;font-family:var(--font);
+  font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px;
+  white-space:nowrap;letter-spacing:.04em}
+.badge-y{background:rgba(245,200,0,.15);color:var(--y)}
+.badge-g{background:rgba(34,197,94,.12);color:var(--green)}
+.badge-r{background:rgba(239,68,68,.12);color:var(--red)}
+.badge-b{background:rgba(59,130,246,.12);color:var(--blue)}
+.badge-o{background:rgba(249,115,22,.12);color:var(--orange)}
+.badge-muted{background:rgba(136,136,128,.12);color:var(--muted)}
+.badge-edited{background:rgba(249,115,22,.15);color:var(--orange);font-size:9px}
+
+/* ── Mono ── */
+.mono{font-family:var(--font);font-size:11px;color:var(--muted)}
+.mono-y{font-family:var(--font);font-size:11px;color:var(--y)}
+.bin-chip{font-family:var(--font);font-size:11px;font-weight:700;color:var(--y);
+  background:rgba(245,200,0,.08);border:1px solid rgba(245,200,0,.2);
+  border-radius:3px;padding:2px 8px;letter-spacing:.04em}
+
+/* ── Empty / Spin / Toast ── */
+.empty{display:flex;flex-direction:column;align-items:center;
+  justify-content:center;padding:48px;gap:10px;color:var(--muted);text-align:center}
+.empty-icon{font-size:28px;opacity:.3}
+.empty-txt{font-size:13px;font-weight:500}
+.empty-sub{font-size:11px;opacity:.7}
+.spin{width:18px;height:18px;border:2px solid var(--border);
+  border-top-color:var(--y);border-radius:50%;
+  animation:spin .7s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+  background:rgba(22,22,22,.95);border:1px solid var(--border);
+  color:var(--txt);font-family:var(--font);font-size:12px;
+  padding:8px 18px;border-radius:4px;opacity:0;transition:opacity .25s;
+  pointer-events:none;white-space:nowrap;z-index:9999}
+#toast.on{opacity:1}
+
+/* ── Worker cards (Live Ops) ── */
+.workers-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.worker-card{background:var(--card);border:1px solid var(--border);
+  border-radius:6px;padding:14px;position:relative;overflow:hidden}
+.worker-card.active{border-color:rgba(34,197,94,.3)}
+.worker-card.idle{border-color:rgba(249,115,22,.2)}
+.worker-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px}
+.worker-card.active::before{background:var(--green)}
+.worker-card.idle::before{background:var(--orange)}
+.worker-name{font-size:13px;font-weight:600;color:var(--txt);margin-bottom:2px}
+.worker-action{font-size:11px;color:var(--muted);margin-bottom:8px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.worker-meta{display:flex;justify-content:space-between;align-items:center}
+.worker-time{font-family:var(--font);font-size:11px;color:var(--muted)}
+.worker-count{font-family:var(--font);font-size:18px;font-weight:700;color:var(--y)}
+.worker-count-lbl{font-size:9px;color:var(--muted);text-align:right;line-height:1.2}
+.timeline{height:4px;background:var(--border);border-radius:2px;margin-top:10px;overflow:hidden}
+.timeline-fill{height:100%;border-radius:2px;background:var(--green);transition:width .5s}
+.worker-card.idle .timeline-fill{background:var(--orange)}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.75)}}
+
+/* ── GRN Drop zone ── */
+.dz{border:2px dashed var(--border);border-radius:6px;padding:36px 20px;
+  text-align:center;cursor:pointer;transition:border-color .15s,background .15s;position:relative}
+.dz:hover,.dz.ov{border-color:var(--y);background:rgba(245,200,0,.04)}
+.dz input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.dz-icon{font-size:28px;opacity:.35;margin-bottom:10px}
+.dz-title{font-size:13px;font-weight:600;color:var(--txt);margin-bottom:4px}
+.dz-sub{font-size:11px;color:var(--muted)}
+.dz.has-file{border-color:var(--green);background:rgba(34,197,94,.04)}
+.dz.has-file .dz-icon{opacity:1}
+
+/* ── Form fields ── */
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.field{display:flex;flex-direction:column;gap:5px}
+.field label{font-size:10px;color:var(--muted);font-family:var(--font);
+  letter-spacing:.06em;text-transform:uppercase}
+.field input,.field select{background:var(--bg);border:1px solid var(--border);
+  border-radius:4px;color:var(--txt);font-family:var(--font);
+  font-size:12px;padding:8px 10px;outline:none;transition:border-color .12s}
+.field input:focus,.field select:focus{border-color:var(--y)}
+.field input::placeholder{color:var(--muted)}
+.search-inp{background:var(--card);border:1px solid var(--border);border-radius:4px;
+  color:var(--txt);font-family:var(--font);font-size:13px;padding:8px 12px;
+  outline:none;transition:border-color .12s;width:100%}
+.search-inp:focus{border-color:var(--y)}
+.search-inp::placeholder{color:var(--muted)}
+
+/* ══════════════════════════════════════════
+   BILLING TAB
+══════════════════════════════════════════ */
+#p-billing{overflow:hidden}
+#p-billing.on{display:flex;flex-direction:column}
+.billing-topbar{display:flex;gap:10px;align-items:center;padding:10px 16px;
+  background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0}
+.billing-body{display:grid;grid-template-columns:1fr 1fr;
+  height:calc(100vh - 48px - 53px);overflow:hidden;flex:1}
+.search-pane{display:flex;flex-direction:column;border-right:1px solid var(--border)}
+.cart-pane{display:flex;flex-direction:column;overflow:hidden}
+#part-search{font-size:17px;padding:13px 16px;background:var(--surface);
+  border:none;border-bottom:1px solid var(--border);color:var(--txt);
+  font-family:var(--font);width:100%;outline:none;flex-shrink:0}
+#part-search:focus{border-bottom:2px solid var(--y)}
+.results-list{flex:1;overflow-y:auto}
+.result-row{display:flex;gap:8px;padding:10px 16px;cursor:pointer;
+  border-bottom:1px solid var(--border);transition:background .08s;align-items:center}
+.result-row:hover,.result-row.selected{background:rgba(245,200,0,.08)}
+.result-row.selected{border-left:3px solid var(--y)}
+.result-pn{font-family:var(--font);font-size:12px;font-weight:700;color:var(--y);
+  flex:0 0 140px}
+.result-desc{font-size:13px;color:var(--txt);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;flex:1}
+.result-bin{font-size:11px;color:var(--muted);font-family:var(--font);flex:0 0 80px}
+.result-mrp{font-family:var(--font);font-size:13px;font-weight:700;
+  color:var(--txt);flex:0 0 80px;text-align:right}
+.result-qty-wrap{flex:0 0 auto;display:none;align-items:center;gap:6px}
+.results-hint{padding:20px 16px;color:var(--muted);font-size:12px;text-align:center}
+
+/* Cart */
+.cart-header{display:flex;align-items:center;gap:12px;padding:10px 16px;
+  background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0}
+#cart-count{font-family:var(--font);font-size:12px;color:var(--muted)}
+#cart-total{font-family:var(--font);font-size:14px;font-weight:700;
+  color:var(--y);margin-left:auto}
+#cart-items{flex:1;overflow-y:auto}
+.cart-row{display:grid;grid-template-columns:120px 1fr 65px 55px 110px 75px 28px;
+  gap:6px;padding:8px 12px;border-bottom:1px solid var(--border);
+  align-items:center;font-size:12px}
+.cart-pn{font-family:var(--font);font-size:11px;font-weight:700;color:var(--y)}
+.cart-desc{font-size:12px;color:var(--txt);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.cart-bin{font-size:10px;color:var(--muted);font-family:var(--font)}
+.cart-mrp{font-family:var(--font);font-size:11px;color:var(--muted)}
+.cart-net{font-family:var(--font);font-size:12px;font-weight:700;color:var(--txt)}
+.cart-qty-wrap{display:flex;align-items:center;gap:3px}
+.cart-qty-wrap button{background:var(--surface);border:1px solid var(--border);
+  color:var(--txt);width:22px;height:22px;border-radius:3px;cursor:pointer;
+  font-size:14px;line-height:1;padding:0;display:flex;align-items:center;
+  justify-content:center}
+.cart-qty-wrap button:hover{border-color:var(--y);color:var(--y)}
+.qty-input{width:44px;text-align:center;background:var(--bg);
+  border:1px solid var(--border);color:var(--txt);font-family:var(--font);
+  border-radius:4px;padding:3px;font-size:12px}
+.cart-del{background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:2px}
+.cart-del:hover{color:var(--red)}
+.cart-empty{display:flex;flex-direction:column;align-items:center;
+  justify-content:center;flex:1;color:var(--muted);gap:8px;padding:40px}
+.cart-summary{padding:12px 16px;border-top:2px solid var(--border);
+  background:var(--surface);font-family:var(--font);font-size:12px;flex-shrink:0}
+.cart-summary>div{display:flex;justify-content:space-between;
+  padding:3px 0;color:var(--muted)}
+.summary-total{color:var(--y)!important;font-size:16px!important;
+  font-weight:700!important;border-top:1px solid var(--border);
+  padding-top:8px!important;margin-top:4px}
+
+/* Party search */
+#party-search{background:var(--bg);border:1px solid var(--border);border-radius:4px;
+  color:var(--txt);font-family:var(--sans);font-size:13px;
+  padding:8px 12px;outline:none;width:250px}
+#party-search:focus{border-color:var(--y)}
+.party-select-wrap{position:relative}
+.dropdown{position:absolute;top:calc(100% + 4px);left:0;width:320px;
+  background:var(--card);border:1px solid var(--border);border-radius:4px;
+  z-index:200;max-height:260px;overflow-y:auto;display:none}
+.dd-item{padding:9px 14px;cursor:pointer;font-size:13px;
+  border-bottom:1px solid var(--border)}
+.dd-item:hover{background:rgba(245,200,0,.08)}
+.dd-name{color:var(--txt)}
+.dd-city{color:var(--muted);font-size:11px;margin-left:8px}
+.dd-new{color:var(--y);font-weight:700}
+#discount-input{background:var(--bg);border:1px solid var(--border);border-radius:4px;
+  color:var(--txt);font-family:var(--font);font-size:13px;
+  padding:8px 10px;outline:none;width:80px;text-align:center}
+#discount-input:focus{border-color:var(--y)}
+#invoice-notes{background:var(--bg);border:1px solid var(--border);border-radius:4px;
+  color:var(--txt);font-family:var(--sans);font-size:13px;
+  padding:8px 12px;outline:none;flex:1;min-width:120px}
+#invoice-notes:focus{border-color:var(--y)}
+#create-pl-btn{background:var(--y);color:#000;font-weight:800;padding:9px 18px;
+  border:none;border-radius:4px;cursor:pointer;font-family:var(--font);
+  font-size:12px;white-space:nowrap;letter-spacing:.02em}
+#create-pl-btn:hover{opacity:.9}
+#create-pl-btn:disabled{opacity:.5;cursor:not-allowed}
+
+/* ══════════════════════════════════════════
+   PICKLIST UPDATE TAB
+══════════════════════════════════════════ */
+#p-update.on{display:flex;flex-direction:column;overflow:hidden}
+.update-body{display:grid;grid-template-columns:320px 1fr;
+  flex:1;overflow:hidden;min-height:0}
+.pl-list-pane{border-right:1px solid var(--border);overflow-y:auto;
+  background:var(--surface)}
+.pl-list-hdr{padding:12px 14px;font-family:var(--font);font-size:10px;
+  font-weight:600;color:var(--muted);letter-spacing:.08em;
+  border-bottom:1px solid var(--border);text-transform:uppercase;
+  display:flex;align-items:center;justify-content:space-between}
+.pl-list-item{padding:12px 14px;border-bottom:1px solid var(--border);
+  cursor:pointer;transition:background .08s}
+.pl-list-item:hover{background:rgba(245,200,0,.05)}
+.pl-list-item.active{background:rgba(245,200,0,.08);
+  border-left:3px solid var(--y)}
+.pl-item-no{font-family:var(--font);font-size:11px;font-weight:700;
+  color:var(--y);margin-bottom:2px}
+.pl-item-party{font-size:12px;color:var(--txt);margin-bottom:2px}
+.pl-item-meta{font-size:10px;color:var(--muted);font-family:var(--font)}
+.pl-edit-pane{display:flex;flex-direction:column;overflow:hidden}
+.pl-edit-hdr{padding:12px 16px;background:var(--surface);
+  border-bottom:1px solid var(--border);display:flex;
+  align-items:center;gap:12px;flex-shrink:0}
+.pl-edit-title{font-family:var(--font);font-size:13px;font-weight:700;color:var(--y)}
+.pl-edit-meta{font-size:12px;color:var(--muted)}
+.pl-edit-body{flex:1;overflow-y:auto}
+.pl-lines-table{width:100%;border-collapse:collapse;font-size:12px}
+.pl-lines-table thead th{position:sticky;top:0;z-index:5}
+.edit-inp{background:var(--bg);border:1px solid var(--border);border-radius:3px;
+  color:var(--txt);font-family:var(--font);font-size:12px;
+  padding:4px 8px;width:100%;outline:none}
+.edit-inp:focus{border-color:var(--y)}
+.pl-placeholder{display:flex;flex-direction:column;align-items:center;
+  justify-content:center;flex:1;color:var(--muted);gap:10px;padding:60px}
+.lock-banner{background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);
+  border-radius:4px;padding:10px 16px;color:var(--red);
+  font-family:var(--font);font-size:12px;margin:12px 16px}
+
+/* ══════════════════════════════════════════
+   REORDER TAB
+══════════════════════════════════════════ */
+.reorder-filters{display:flex;gap:10px;align-items:center;
+  padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--border)}
+
+/* ══════════════════════════════════════════
+   PARTS MASTER TAB
+══════════════════════════════════════════ */
+.parts-search-bar{display:flex;gap:10px;padding:12px 16px;
+  background:var(--surface);border-bottom:1px solid var(--border)}
+#pm-search{flex:1;background:var(--bg);border:1px solid var(--border);
+  border-radius:4px;color:var(--txt);font-family:var(--font);
+  font-size:13px;padding:8px 12px;outline:none}
+#pm-search:focus{border-color:var(--y)}
+.parts-body{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:16px}
+
+/* ── Inline edit overlay ── */
+.inline-edit{background:var(--card);border:1px solid var(--y);
+  border-radius:6px;padding:16px;display:none;margin-bottom:12px}
+.inline-edit.show{display:block}
+.label-preview{width:189px;height:76px;border:1px solid #333;
+  border-radius:4px;background:white;color:black;display:flex;
+  align-items:center;gap:6px;padding:4px 6px;
+  font-family:monospace;position:relative}
+.lbl-bin-name{font-size:13px;font-weight:900;color:#000;line-height:1.2}
+.lbl-part-no{font-size:9px;color:#333;word-break:break-all;
+  line-height:1.3;margin-top:2px}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="data.js"></script>
+</head>
+<body>
+<div id="app">
+
+<!-- ══ TOPBAR ══════════════════════════════════════════════════ -->
+<div id="topbar" style="display:none">
+  <div class="logo">⬡ YANTRAYUG OPS</div>
+  <div class="tabs">
+    <button class="tab" onclick="go('billing')" id="t-billing">🧾 Billing</button>
+    <button class="tab" onclick="go('update')"  id="t-update">✏️ Update PL</button>
+    <button class="tab" onclick="go('grn')"     id="t-grn">📦 GRN</button>
+    <button class="tab" onclick="go('live')"    id="t-live">⚡ Live Ops</button>
+    <button class="tab" onclick="go('reorder')" id="t-reorder">🔁 Reorder</button>
+    <button class="tab" onclick="go('parts')"   id="t-parts">🔧 Parts Master</button>
+    <button class="tab" onclick="go('labels')"  id="t-labels">🏷 Bin Labels</button>
+    <button class="tab" onclick="go('closure')" id="t-closure">✅ Bill Closure</button>
+  </div>
+  <div class="top-right">
+    <div id="conn-status" style="color:var(--muted)">—</div>
+    <div id="desktop-id-lbl" style="font-size:11px;color:var(--muted)"></div>
+    <button class="logout-btn" onclick="logout()">sign out</button>
+  </div>
+</div>
+
+<!-- ══ LOGIN ══════════════════════════════════════════════════ -->
+<div id="p-login" style="display:flex">
+  <div id="login-box">
+    <div class="login-logo">⬡ YANTRAYUG HERO HUB</div>
+    <div class="login-sub">Billing &amp; Operations Dashboard</div>
+    <div class="inp-grp">
+      <div class="lbl">EMAIL</div>
+      <input class="inp" id="l-email" type="email"
+        placeholder="you@yantrayug.com" autocomplete="email"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();g('l-pass').focus();}">
+    </div>
+    <div class="inp-grp">
+      <div class="lbl">PASSWORD</div>
+      <input class="inp" id="l-pass" type="password"
+        placeholder="••••••••" autocomplete="current-password"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();handleLoginClick();}">
+    </div>
+    <button class="login-btn" id="login-btn" onclick="handleLoginClick()">SIGN IN</button>
+    <div id="login-err"></div>
+  </div>
+</div>
+
+<!-- ══ TAB 1: BILLING ══════════════════════════════════════════ -->
+<div class="panel" id="p-billing">
+  <div class="billing-topbar">
+    <div class="party-select-wrap">
+      <input id="party-search" placeholder="Search party by name…"
+        autocomplete="off" spellcheck="false">
+      <div id="party-dropdown" class="dropdown"></div>
+    </div>
+    <input id="discount-input" type="number" min="0" max="100"
+      step="0.01" placeholder="Disc %">
+    <input id="invoice-notes" placeholder="Notes (optional)">
+    <button onclick="createPickList()" id="create-pl-btn">
+      Ctrl+S — CREATE PICK LIST
+    </button>
+  </div>
+  <div class="billing-body">
+    <!-- LEFT: Part search -->
+    <div class="search-pane">
+      <input id="part-search" placeholder="/ to focus — type part no or description"
+        autocomplete="off" spellcheck="false">
+      <div id="search-results" class="results-list">
+        <div class="results-hint">Type to search 7,673 parts by number or description</div>
+      </div>
+    </div>
+    <!-- RIGHT: Cart -->
+    <div class="cart-pane">
+      <div class="cart-header">
+        <span id="cart-count">0 items</span>
+        <span id="cart-total">₹0</span>
+        <button onclick="clearCart()" class="btn-ghost-sm">Clear</button>
+      </div>
+      <div id="cart-items">
+        <div class="cart-empty">
+          <div style="font-size:28px;opacity:.2">🛒</div>
+          <div style="color:var(--muted);font-size:12px">Search and add parts</div>
+        </div>
+      </div>
+      <div class="cart-summary" id="cart-summary" style="display:none">
+        <div>Subtotal: <span id="summary-subtotal">₹0</span></div>
+        <div>Discount (<span id="summary-disc-pct">0</span>%):
+          −<span id="summary-disc-amt">₹0</span></div>
+        <div>Taxable: <span id="summary-taxable">₹0</span></div>
+        <div>GST (18%): <span id="summary-gst">₹0</span></div>
+        <div class="summary-total">Total: <span id="summary-total">₹0</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ TAB 2: PICKLIST UPDATE ══════════════════════════════════ -->
+<div class="panel" id="p-update">
+  <div class="panel-hdr">
+    <div class="panel-title">UPDATE PICK LIST</div>
+    <div class="panel-sub" id="update-sub">Select a pick list to edit</div>
+    <button class="btn btn-ghost" style="margin-left:12px"
+      onclick="loadPickListsForUpdate()">↺ Refresh</button>
+  </div>
+  <div class="update-body">
+    <!-- Left pane: list -->
+    <div class="pl-list-pane">
+      <div class="pl-list-hdr">
+        <span>OPEN PICK LISTS</span>
+        <span id="pl-list-count" class="mono">—</span>
+      </div>
+      <div id="pl-list-items">
+        <div class="empty"><div class="spin"></div></div>
+      </div>
+    </div>
+    <!-- Right pane: edit -->
+    <div class="pl-edit-pane" id="pl-edit-pane">
+      <div class="pl-placeholder" id="pl-placeholder">
+        <div style="font-size:32px;opacity:.2">📋</div>
+        <div style="color:var(--muted);font-size:13px">Select a pick list from the left</div>
+      </div>
+      <div id="pl-edit-content" style="display:none;display:flex;flex-direction:column;height:100%">
+        <div class="pl-edit-hdr">
+          <div>
+            <div class="pl-edit-title" id="ple-title">—</div>
+            <div class="pl-edit-meta" id="ple-meta">—</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;margin-left:auto">
+            <label style="font-size:11px;color:var(--muted);font-family:var(--font)">
+              Invoice #</label>
+            <input id="ple-invoice" style="width:140px;background:var(--bg);
+              border:1px solid var(--border);border-radius:4px;color:var(--txt);
+              font-family:var(--font);font-size:12px;padding:6px 10px;outline:none"
+              placeholder="INV-001">
+            <button class="btn btn-ghost" onclick="printPickList()" style="margin-right:0">
+              🖨 Print
+            </button>
+            <button class="btn" onclick="savePickList()">✓ SAVE &amp; FINALIZE</button>
+            <button class="btn btn-ghost" onclick="exportMargCsvCurrent()">
+              ↓ MARG CSV
+            </button>
+            <button class="btn btn-ghost btn-red" onclick="closePLEditor()">✕</button>
+          </div>
+        </div>
+        <div id="lock-banner" class="lock-banner" style="display:none"></div>
+        <div style="padding:10px 16px;background:var(--surface);
+          border-bottom:1px solid var(--border);display:flex;gap:16px;
+          align-items:center;flex-shrink:0">
+          <span style="font-size:12px;color:var(--muted)">Party:</span>
+          <span id="ple-party" style="font-size:13px;font-weight:600"></span>
+          <span style="font-size:12px;color:var(--muted);margin-left:16px">Discount:</span>
+          <input id="ple-discount" type="number" step="0.01" min="0" max="100"
+            style="width:70px;background:var(--bg);border:1px solid var(--border);
+            border-radius:4px;color:var(--txt);font-family:var(--font);
+            font-size:12px;padding:4px 8px;outline:none"
+            onchange="recalcEditLines()">
+          <span style="font-size:11px;color:var(--muted)">%</span>
+        </div>
+        <div class="pl-edit-body">
+          <table class="pl-lines-table">
+            <thead><tr>
+              <th style="width:36px">#</th>
+              <th>Part No</th>
+              <th>Description</th>
+              <th style="text-align:right">Ord Qty</th>
+              <th style="text-align:right">Picked</th>
+              <th style="text-align:right;width:90px">Final Qty</th>
+              <th style="text-align:right;width:90px">MRP (₹)</th>
+              <th style="text-align:right">Net (₹)</th>
+              <th style="text-align:center;width:60px">Short</th>
+              <th style="text-align:center;width:75px">N/A</th>
+            </tr></thead>
+            <tbody id="ple-lines-body"></tbody>
+          </table>
+        </div>
+        <div style="padding:10px 16px;background:var(--surface);
+          border-top:1px solid var(--border);display:flex;gap:16px;
+          align-items:center;flex-shrink:0;font-family:var(--font);font-size:12px">
+          <span id="ple-summary-lines" style="color:var(--muted)">—</span>
+          <span id="ple-summary-total" style="color:var(--y);font-weight:700;
+            font-size:14px;margin-left:auto">₹0</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ TAB 3: GRN ══════════════════════════════════════════════ -->
+<div class="panel" id="p-grn">
+  <div class="panel-hdr">
+    <div class="panel-title">GRN — GOODS RECEIPT</div>
+    <div class="panel-sub" id="grn-sub">—</div>
+    <button class="btn btn-ghost" style="margin-left:12px"
+      onclick="refreshGrn()">↺ Refresh</button>
+    <button class="btn" style="margin-left:8px"
+      onclick="grn_toggleCreate()">+ New Delivery</button>
+  </div>
+  <div class="panel-inner">
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-val stat-accent" id="gs-open">—</div>
+        <div class="stat-lbl">Open deliveries</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="gs-closed">—</div>
+        <div class="stat-lbl">Closed this month</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="gs-lines">—</div>
+        <div class="stat-lbl">Lines pending</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="gs-disc">—</div>
+        <div class="stat-lbl">Discrepancies</div>
+      </div>
+    </div>
+    <!-- Quick create GRN -->
+    <div class="card" id="grn-quick-card">
+      <div class="card-hdr" style="cursor:pointer" onclick="grn_toggleCreate()">
+        <div class="card-title">CREATE NEW GRN</div>
+        <div class="mono" id="grn-quick-toggle">▶ Expand</div>
+      </div>
+      <div id="grn-quick-form" style="display:none;padding:16px">
+        <div class="field-row">
+          <div class="field">
+            <label>Invoice / Challan Number *</label>
+            <input id="gq-invoice" placeholder="e.g. INV-2026-00123"
+              style="text-transform:uppercase">
+          </div>
+          <div class="field">
+            <label>Invoice Date</label>
+            <input id="gq-date" type="date">
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Supplier</label>
+            <input id="gq-supplier" value="Hero MotoCorp">
+          </div>
+          <div class="field">
+            <label>Notes (optional)</label>
+            <input id="gq-notes" placeholder="e.g. 2 boxes damaged">
+          </div>
+        </div>
+        <div class="dz" id="gq-dz" style="margin-bottom:12px"
+          ondragover="event.preventDefault();this.classList.add('ov')"
+          ondragleave="this.classList.remove('ov')"
+          ondrop="event.preventDefault();this.classList.remove('ov');gq_onFile(event.dataTransfer.files[0])">
+          <input type="file" accept=".xlsx,.xls,.csv,.pdf"
+            onchange="gq_onFile(this.files[0])">
+          <div class="dz-icon" id="gq-dz-icon">📄</div>
+          <div class="dz-title" id="gq-dz-title">Drop challan here (optional)</div>
+          <div class="dz-sub">.xlsx · .xls · .csv · .pdf — Hero DMS GRN format</div>
+        </div>
+        <div id="gq-preview" style="display:none;margin-bottom:12px;
+          overflow-x:auto;max-height:200px;border:1px solid var(--border);border-radius:4px">
+          <table style="width:100%">
+            <thead><tr><th>#</th><th>Part No</th><th style="text-align:right">Qty</th></tr></thead>
+            <tbody id="gq-preview-body"></tbody>
+          </table>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn" id="gq-create-btn" onclick="gq_createGrn()">✓ CREATE GRN</button>
+          <div class="mono" id="gq-lines-lbl" style="margin-left:auto">0 lines</div>
+        </div>
+        <div id="gq-result" style="display:none;margin-top:10px;
+          font-size:12px;color:var(--green);font-family:var(--font)"></div>
+      </div>
+    </div>
+    <!-- GRN list -->
+    <div class="card" style="flex:1;min-height:0">
+      <div class="card-hdr">
+        <div class="card-title">ALL GRNs</div>
+        <div class="mono" id="grn-count">—</div>
+      </div>
+      <div style="overflow-y:auto;flex:1;min-height:0">
+        <table>
+          <thead><tr>
+            <th>GRN #</th><th>Invoice</th><th>Supplier</th>
+            <th>Status</th><th>Progress</th>
+            <th style="text-align:right">Lines</th><th>Created</th>
+            <th>Action</th>
+          </tr></thead>
+          <tbody id="grn-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ TAB 4: LIVE OPS ════════════════════════════════════════ -->
+<div class="panel" id="p-live">
+  <div class="panel-hdr">
+    <div class="panel-title">LIVE OPS</div>
+    <div class="panel-sub" id="live-updated">—</div>
+    <button class="btn btn-ghost" style="margin-left:12px"
+      onclick="refreshLive()">↺ Refresh</button>
+  </div>
+  <div class="panel-inner">
+    <div class="stats-row" id="live-stats">
+      <div class="stat-card">
+        <div class="stat-val stat-accent" id="ls-active">—</div>
+        <div class="stat-lbl">Workers active</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="ls-scans-today">—</div>
+        <div class="stat-lbl">Scans today</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="ls-bins-today">—</div>
+        <div class="stat-lbl">Bins counted today</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="ls-grn-open">—</div>
+        <div class="stat-lbl">Open GRNs</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">WORKER ACTIVITY</div>
+        <div class="mono" id="worker-ts">—</div>
+      </div>
+      <div class="card-body">
+        <div class="workers-grid" id="workers-grid">
+          <div class="empty"><div class="spin"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">LIVE DEVICES</div>
+        <div class="mono" id="devices-ts">auto-refresh 10s</div>
+      </div>
+      <div class="card-body" id="devices-grid" style="display:grid;
+        grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">
+        <div class="empty"><div class="spin"></div></div>
+      </div>
+    </div>
+    <div class="card" style="flex:1">
+      <div class="card-hdr">
+        <div class="card-title">RECENT ACTIVITY FEED</div>
+        <div class="mono">last 50 events</div>
+      </div>
+      <div style="overflow-y:auto;max-height:320px">
+        <table>
+          <thead><tr>
+            <th>Time</th><th>Worker</th><th>Action</th>
+            <th>Part</th><th>Bin</th><th>Qty</th>
+          </tr></thead>
+          <tbody id="feed-body">
+            <tr><td colspan="6" style="text-align:center;padding:32px;color:var(--muted)">
+              <span class="spin"></span>
+            </td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ TAB 5: REORDER ════════════════════════════════════════ -->
+<div class="panel" id="p-reorder">
+  <div class="panel-hdr">
+    <div class="panel-title">REORDER TRACKER</div>
+    <div class="panel-sub" id="reorder-sub">Based on shortage history</div>
+    <button class="btn btn-ghost" style="margin-left:12px"
+      onclick="loadReorder()">↺ Refresh</button>
+    <button class="btn btn-ghost" style="margin-left:8px"
+      onclick="exportReorderCsv()">↓ Export CSV</button>
+    <button class="btn btn-ghost" style="margin-left:8px;color:var(--red)"
+      onclick="resetShortages()">🗑 Reset</button>
+  </div>
+  <div class="panel-inner" style="overflow:hidden;flex:1">
+    <div class="reorder-filters">
+      <input class="search-inp" id="reorder-search" placeholder="Filter by part no or description…"
+        oninput="filterReorderTable(this.value)" style="max-width:300px">
+      <span id="reorder-count" class="mono" style="margin-left:auto">—</span>
+    </div>
+    <div style="overflow-y:auto;flex:1">
+      <table>
+        <thead><tr>
+          <th>Part No</th>
+          <th>Description</th>
+          <th style="text-align:right">Times Ordered</th>
+          <th style="text-align:right">Total Qty Ordered</th>
+          <th style="text-align:right">Times Short</th>
+          <th style="text-align:right">Qty Short</th>
+          <th style="text-align:right">Short Rate %</th>
+        </tr></thead>
+        <tbody id="reorder-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══ TAB 6: PARTS MASTER ══════════════════════════════════ -->
+<div class="panel" id="p-parts">
+  <div class="parts-search-bar">
+    <input id="pm-search" placeholder="Filter parts…"
+      oninput="filterPartsTable(this.value)">
+    <span id="pm-count" class="mono" style="align-self:center">—</span>
+  </div>
+  <div class="parts-body">
+    <div class="card" id="new-parts-card">
+      <div class="card-hdr">
+        <div class="card-title" style="color:var(--orange)">
+          ⚠ NEW PARTS FROM GRN — REVIEW REQUIRED
+        </div>
+        <div class="mono" id="new-parts-count"
+          style="color:var(--orange)">Loading…</div>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr>
+            <th>Part No</th>
+            <th>MRP (from scan)</th>
+            <th>Our Description</th>
+            <th>Bin Location</th>
+            <th style="width:80px">Action</th>
+          </tr></thead>
+          <tbody id="new-parts-body">
+            <tr><td colspan="5" style="text-align:center;
+              padding:16px;color:var(--muted)">
+              Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <!-- Add new part form -->
+    <div class="card">
+      <div class="card-hdr" style="cursor:pointer" onclick="toggleNewPartForm()">
+        <div class="card-title">ADD NEW PART</div>
+        <div class="mono" id="np-toggle">▶ Expand</div>
+      </div>
+      <div id="np-form" style="display:none;padding:16px">
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
+          <div class="field">
+            <label>Part Number *</label>
+            <input id="np-pn" style="text-transform:uppercase" placeholder="e.g. 12345ABC000S">
+          </div>
+          <div class="field">
+            <label>Description *</label>
+            <input id="np-desc" placeholder="e.g. BRAKE SHOE ASSY">
+          </div>
+          <div class="field">
+            <label>MRP (₹) *</label>
+            <input id="np-mrp" type="number" placeholder="0.00">
+          </div>
+          <div class="field">
+            <label>HSN Code</label>
+            <input id="np-hsn" type="number" placeholder="87141090">
+          </div>
+          <div class="field">
+            <label>Bin 1</label>
+            <input id="np-bin1" style="text-transform:uppercase" placeholder="A-01-01">
+          </div>
+          <div class="field">
+            <label>Bin 2</label>
+            <input id="np-bin2" style="text-transform:uppercase">
+          </div>
+          <div class="field">
+            <label>Bin 3</label>
+            <input id="np-bin3" style="text-transform:uppercase">
+          </div>
+          <div class="field" style="align-self:end">
+            <button class="btn" onclick="addNewPart()">ADD PART</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- Parts table -->
+    <div class="card" style="flex:1;overflow:hidden">
+      <div class="card-hdr">
+        <div class="card-title">PARTS CATALOGUE</div>
+        <div class="mono" id="pm-table-count">—</div>
+      </div>
+      <!-- Inline edit form -->
+      <div class="inline-edit" id="pm-inline-edit">
+        <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;align-items:end">
+          <div class="field">
+            <label>Part No</label>
+            <input id="pe-pn" disabled style="opacity:.5">
+          </div>
+          <div class="field">
+            <label>MRP (₹)</label>
+            <input id="pe-mrp" type="number">
+          </div>
+          <div class="field">
+            <label>Bin 1</label>
+            <input id="pe-bin1" style="text-transform:uppercase">
+          </div>
+          <div class="field">
+            <label>Bin 2</label>
+            <input id="pe-bin2" style="text-transform:uppercase">
+          </div>
+          <div class="field">
+            <label>Bin 3</label>
+            <input id="pe-bin3" style="text-transform:uppercase">
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:12px">
+          <button class="btn" onclick="savePartEdit()">✓ Save Changes</button>
+          <button class="btn btn-ghost" onclick="closePartEdit()">Cancel</button>
+        </div>
+      </div>
+      <div style="overflow-y:auto;max-height:calc(100vh - 300px)">
+        <table>
+          <thead><tr>
+            <th>Part No</th>
+            <th>Description</th>
+            <th style="text-align:right">MRP</th>
+            <th>Bin 1</th>
+            <th>Bin 2</th>
+            <th>Bin 3</th>
+            <th>HSN</th>
+            <th></th>
+          </tr></thead>
+          <tbody id="pm-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ BIN LABELS ══════════════════════════════════════════════ -->
+<div class="panel" id="p-labels">
+  <div class="panel-hdr">
+    <div class="panel-title">BIN LABELS — QR STICKER PRINTER</div>
+    <div class="panel-sub">2cm × 5cm · B&amp;W · fits A4</div>
+  </div>
+  <div class="panel-inner">
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">ADD LABEL TO QUEUE</div>
+        <div class="mono" id="label-queue-count">0 in queue</div>
+      </div>
+      <div class="card-body">
+        <div style="display:grid;grid-template-columns:180px 1fr 100px auto;gap:12px;align-items:end">
+          <div class="field">
+            <label>Bin Code *</label>
+            <input id="lbl-bin" class="inp" placeholder="WA31-1F4"
+              style="text-transform:uppercase;font-family:var(--font);font-size:15px;font-weight:700"
+              oninput="this.value=this.value.toUpperCase()"
+              onkeydown="if(event.key==='Enter'){g('lbl-pn').focus()}">
+          </div>
+          <div class="field">
+            <label>Part No (optional)</label>
+            <input id="lbl-pn" class="inp" placeholder="Leave blank for shelf-only label"
+              style="text-transform:uppercase;font-family:var(--font)"
+              oninput="this.value=this.value.toUpperCase()"
+              onkeydown="if(event.key==='Enter'){g('lbl-copies').focus()}">
+          </div>
+          <div class="field">
+            <label>Copies</label>
+            <input id="lbl-copies" class="inp" type="number" value="1" min="1" max="30"
+              style="font-family:var(--font)"
+              onkeydown="if(event.key==='Enter')lblAddToQueue()">
+          </div>
+          <button class="btn" onclick="lblAddToQueue()" style="height:42px;white-space:nowrap">+ Add</button>
+        </div>
+        <div style="margin-top:14px">
+          <input id="lbl-part-search" class="search-inp"
+            placeholder="Search part to auto-fill bin..."
+            oninput="lblSearchPart(this.value)" style="width:100%">
+          <div id="lbl-part-results"
+            style="background:var(--card);border:1px solid var(--border);border-radius:4px;max-height:180px;overflow-y:auto;display:none"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card" id="label-queue-card" style="display:none">
+      <div class="card-hdr">
+        <div class="card-title">PRINT QUEUE</div>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-ghost" onclick="lblClearQueue()">Clear All</button>
+          <button class="btn" onclick="lblPrintAll()">🖨 Print All on A4</button>
+        </div>
+      </div>
+      <div id="label-queue-list" style="padding:12px;display:flex;flex-wrap:wrap;gap:8px"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ BILL CLOSURE ══════════════════════════════════════════════ -->
+<div class="panel" id="p-closure">
+  <div class="panel-hdr">
+    <div class="panel-title">BILL CLOSURE</div>
+    <div class="panel-sub">Enter Marg invoice no for every exported pick list</div>
+  </div>
+  <div class="panel-inner">
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-val stat-accent" id="cls-pending">—</div>
+        <div class="stat-lbl">Awaiting closure</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="cls-closed-today">—</div>
+        <div class="stat-lbl">Closed today</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="cls-total-closed">—</div>
+        <div class="stat-lbl">Total closed</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">PENDING — ENTER MARG INVOICE NUMBER</div>
+        <button class="btn btn-ghost" onclick="loadClosure()">↺ Refresh</button>
+      </div>
+      <div style="overflow-y:auto;max-height:460px">
+        <table>
+          <thead><tr>
+            <th>Pick List</th><th>Party</th><th>Date</th>
+            <th style="text-align:right">Amount</th>
+            <th>Marg Invoice #</th>
+            <th style="width:110px">Action</th>
+          </tr></thead>
+          <tbody id="closure-pending-body">
+            <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted)">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">CLOSED BILLS</div>
+        <div class="mono" id="closure-closed-count">—</div>
+      </div>
+      <div style="overflow-y:auto;max-height:280px">
+        <table>
+          <thead><tr>
+            <th>Pick List</th><th>Party</th>
+            <th>Marg Invoice</th><th>Closed</th>
+            <th style="text-align:right">Amount</th>
+            <th></th>
+          </tr></thead>
+          <tbody id="closure-closed-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- External libs -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+if(typeof pdfjsLib !== 'undefined')
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+</script>
+
+<script>
+// ══ DATA CONSTANTS ══ (auto-generated — DO NOT EDIT MANUALLY)
+
+// ══ CONFIG ══════════════════════════════════════════════════
+const SB_URL = 'https://wqdpvalgkfqyfntalfxd.supabase.co';
+const KEY    = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndxZHB2YWxna2ZxeWZudGFsZnhkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMzODI3NDIsImV4cCI6MjA4ODk1ODc0Mn0.OIOeqjYci1QPfsToDdFJ_nnkWia_L9E68MkJYQWt7NY';
+const DEALER = 500109;
+const LOGIN  = 500109;
+const LOC    = 9;
+
+// ══ STATE ═══════════════════════════════════════════════════
+let token     = null;
+let userId    = null;
+let desktopId = null;
+let liveTimer = null;
+
+// ══ HELPERS ══════════════════════════════════════════════════
+const g = id => document.getElementById(id);
+
+const H = () => ({
+  apikey: KEY,
+  Authorization: 'Bearer ' + (token || KEY),
+  'Content-Type': 'application/json',
+});
+
+const fmt = iso => {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleTimeString('en-IN', {hour:'2-digit',minute:'2-digit'});
+};
+const fmtDate = iso => {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString('en-IN',
+    {day:'2-digit',month:'short',year:'numeric'});
+};
+const elapsed = iso => {
+  if (!iso) return '—';
+  const s = Math.floor((Date.now() - new Date(iso)) / 1000);
+  if (s < 60)   return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s/60)}m ago`;
+  return `${Math.floor(s/3600)}h ago`;
+};
+
+let toastTimer;
+const toast = msg => {
+  const el = g('toast');
+  el.textContent = msg;
+  el.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), 2800);
+};
+
+async function sb(path, opts = {}) {
+  const r = await fetch(SB_URL + path, {
+    headers: H(), ...opts
+  });
+  if (!r.ok) {
+    const txt = await r.text();
+    throw new Error(r.status + ' ' + txt);
+  }
+  if (r.status === 204) return null;
+  if (r.status === 201) {
+    const txt = await r.text();
+    if (!txt || !txt.trim()) return null;
+    try { return JSON.parse(txt); } catch(_) { return null; }
+  }
+  return r.json();
+}
+
+// ══ SEARCH ENGINE ════════════════════════════════════════════
+function buildSearchIndex() {
+  window.partPrefixMap = {};
+  window.descWordMap   = {};
+  PARTS_DATA.forEach((p, i) => {
+    const pn = p[0];
+    for (let len = 1; len <= pn.length; len++) {
+      const prefix = pn.slice(0, len);
+      if (!window.partPrefixMap[prefix]) window.partPrefixMap[prefix] = [];
+      window.partPrefixMap[prefix].push(i);
+    }
+    const words = (p[1] || '').toUpperCase().split(/\s+/);
+    words.forEach(w => {
+      if (w.length < 2) return;
+      for (let len = 2; len <= Math.min(w.length, 8); len++) {
+        const prefix = w.slice(0, len);
+        if (!window.descWordMap[prefix]) window.descWordMap[prefix] = new Set();
+        window.descWordMap[prefix].add(i);
+      }
+    });
+  });
+}
+
+function searchParts(query) {
+  if (!query || query.length < 1) return [];
+  const q = query.toUpperCase().trim();
+  const results = new Set();
+  const pnMatches = window.partPrefixMap[q] || [];
+  pnMatches.forEach(i => results.add(i));
+  const descMatches = window.descWordMap[q] || new Set();
+  descMatches.forEach(i => results.add(i));
+  if (q.length >= 3 && results.size < 30) {
+    PARTS_DATA.forEach((p, i) => {
+      if (results.has(i)) return;
+      if ((p[1] || '').toUpperCase().includes(q)) results.add(i);
+    });
+  }
+  return Array.from(results).slice(0, 50).map(i => ({
+    part_no:     PARTS_DATA[i][0],
+    description: PARTS_DATA[i][1],
+    mrp:         PARTS_DATA[i][2],
+    bin1:        PARTS_DATA[i][3],
+    bin2:        PARTS_DATA[i][4],
+    bin3:        PARTS_DATA[i][5],
+    hsn:         PARTS_DATA[i][6],
+    _idx: i,
+  }));
+}
+
+// ══ AUTH ════════════════════════════════════════════════════
+function showLoginForm() {
+  g('p-login').style.display = 'flex';
+}
+function hideLoginForm() {
+  g('p-login').style.display = 'none';
+}
+
+async function doLogin(email, password) {
+  const r = await fetch(SB_URL + '/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    headers: { apikey: KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error_description || 'Login failed');
+  token  = d.access_token;
+  userId = d.user?.id;
+  localStorage.setItem('yantrayug_email', email);
+  localStorage.setItem('yantrayug_pass',  password);
+  desktopId = localStorage.getItem('desktop_id') ||
+    'Desktop-' + Math.random().toString(36).slice(-4).toUpperCase();
+  localStorage.setItem('desktop_id', desktopId);
+  g('conn-status').textContent = email.split('@')[0];
+  g('conn-status').style.color = 'var(--y)';
+  g('desktop-id-lbl').textContent = desktopId;
+}
+
+async function handleLoginClick() {
+  const email = g('l-email').value.trim();
+  const pass  = g('l-pass').value.trim();
+  const btn   = g('login-btn');
+  const err   = g('login-err');
+  err.style.display = 'none';
+  btn.textContent = 'SIGNING IN…'; btn.disabled = true;
+  try {
+    await doLogin(email, pass);
+    const _userEmail = localStorage.getItem('yantrayug_email')||'';
+    if (_userEmail.toLowerCase().startsWith('picker')) {
+      toast('Picker accounts use the Honeywell device — not this dashboard');
+      token = null;
+      localStorage.removeItem('yantrayug_email');
+      localStorage.removeItem('yantrayug_pass');
+      const btn2 = g('login-btn');
+      if (btn2) { btn2.textContent='SIGN IN'; btn2.disabled=false; }
+      return;
+    }
+    const _lp = g('p-login');
+    if (_lp) { _lp.style.display='none'; _lp.classList.remove('on'); }
+    const _tb = g('topbar');
+    if (_tb) _tb.style.display='flex';
+    const _dl = g('desktop-id-lbl');
+    if (_dl) _dl.textContent = desktopId;
+    go('billing');
+    loadNewParts().catch(function(){});
+    loadParties().catch(()=>{});
+    mergePartOverrides().catch(()=>{});
+    seedPartiesIfEmpty().catch(()=>{});
+  } catch(e) {
+    err.textContent = e.message; err.style.display = 'block';
+  } finally {
+    btn.textContent = 'SIGN IN'; btn.disabled = false;
+  }
+}
+
+g('l-pass').addEventListener('keydown', e => {
+  if (e.key === 'Enter') handleLoginClick();
+});
+
+function logout() {
+  token = null; userId = null;
+  localStorage.removeItem('yantrayug_email');
+  localStorage.removeItem('yantrayug_pass');
+  clearInterval(liveTimer);
+  showLoginForm();
+  g('conn-status').textContent = '—';
+  g('conn-status').style.color = 'var(--muted)';
+}
+
+// ══ AUTO-LOGIN ════════════════════════════════════════════════
+(async () => {
+  const _email = localStorage.getItem('yantrayug_email');
+  const _pass  = localStorage.getItem('yantrayug_pass');
+  if (_email && _pass) {
+    try {
+      await doLogin(_email, _pass);
+      const _lp = g('p-login');
+      if (_lp) { _lp.style.display='none'; _lp.classList.remove('on'); }
+      const _tb = g('topbar');
+      if (_tb) _tb.style.display='flex';
+      const _dl = g('desktop-id-lbl');
+      if (_dl) _dl.textContent = desktopId;
+      go('billing');
+      loadParties().catch(()=>{});
+      mergePartOverrides().catch(()=>{});
+      seedPartiesIfEmpty().catch(()=>{});
+    } catch(_e) {
+      localStorage.removeItem('yantrayug_email');
+      localStorage.removeItem('yantrayug_pass');
+      const _lp = g('p-login');
+      if (_lp) _lp.style.display='flex';
+    }
+  } else {
+    const _lp = g('p-login');
+    if (_lp) _lp.style.display='flex';
+  }
+})();
+
+// ══ ROUTING ══════════════════════════════════════════════════
+function go(name) {
+  document.querySelectorAll('.panel').forEach(p => {
+    if (p.id === 'p-login') return;
+    p.classList.remove('on');
+  });
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('on'));
+  const panel = g('p-' + name);
+  const tab   = g('t-' + name);
+  if (panel) panel.classList.add('on');
+  if (tab)   tab.classList.add('on');
+  if (name === 'billing') { setTimeout(() => g('part-search')?.focus(), 50); }
+  if (name === 'update')  { loadPickListsForUpdate(); }
+  if (name === 'grn')     { refreshGrn(); }
+  if (name === 'live')    { refreshLive(); startLiveTimer(); }
+  if (name === 'reorder') { loadReorder(); }
+  if (name === 'parts')   { loadNewParts(); loadPartsTable(); }
+  if (name === 'labels')  { setTimeout(() => g('lbl-bin')?.focus(), 50); }
+  if (name === 'closure') { loadClosure(); }
+}
+
+// ══ PARTIES ══════════════════════════════════════════════════
+let partiesLoaded = [];
+let partyResults  = [];
+let selectedParty = null;
+
+async function loadParties() {
+  partiesLoaded = [];
+  const pageSize = 1000;
+  let from = 0;
+  try {
+    while (true) {
+      const rows = await sb(
+        '/rest/v1/parties?select=*&order=name' +
+        '&limit=' + pageSize + '&offset=' + from,
+        { headers: { ...H(), 'Range-Unit': 'items',
+            'Range': from + '-' + (from + pageSize - 1) } }
+      );
+      if (!rows || rows.length === 0) break;
+      partiesLoaded.push(...rows);
+      if (rows.length < pageSize) break;
+      from += pageSize;
+    }
+    console.log('Parties loaded:', partiesLoaded.length);
+  } catch(e) { console.warn('loadParties:', e.message); }
+}
+
+async function seedPartiesIfEmpty() {
+  try {
+    const existing = await sb('/rest/v1/parties?select=id&limit=1');
+    if (existing && existing.length > 0) return;
+    if (!PARTIES_DATA || !PARTIES_DATA.length) return;
+    const payload = PARTIES_DATA.map(p => ({
+      code: p[0], name: p[1], city: p[2] || '', default_discount: 0
+    }));
+    for (let i = 0; i < payload.length; i += 100) {
+      await sb('/rest/v1/parties', {
+        method: 'POST',
+        headers: { ...H(), Prefer: 'return=minimal' },
+        body: JSON.stringify(payload.slice(i, i+100)),
+      });
+    }
+    await loadParties();
+    toast(`✓ Seeded ${payload.length} parties`);
+  } catch(e) { console.warn('seedParties:', e.message); }
+}
+
+g('party-search').addEventListener('input', function() {
+  if (!this.value.trim()) selectedParty = null;
+  const q = this.value.toUpperCase().trim();
+  if (!q) { g('party-dropdown').style.display = 'none'; return; }
+  partyResults = partiesLoaded.filter(p =>
+    p.name.toUpperCase().includes(q) ||
+    (p.city && p.city.toUpperCase().includes(q)) ||
+    (p.code && String(p.code).includes(q))
+  ).slice(0, 15);
+  const val = this.value;
+  g('party-dropdown').innerHTML = [
+    ...partyResults.map((p, i) =>
+      `<div class="dd-item" onclick="selectParty(${i})">
+        <span class="dd-name">${p.name}</span>
+        ${p.city ? `<span class="dd-city">${p.city}</span>` : ''}
+      </div>`),
+    `<div class="dd-item dd-new" onclick="createNewParty('${val.replace(/'/g,"\\'")}')">
+      + Create "${val}"
+    </div>`,
+  ].join('');
+  g('party-dropdown').style.display = 'block';
+});
+
+g('party-search').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const firstItem = g('party-dropdown').querySelector('.dd-item:not(.dd-new)');
+    if (firstItem) {
+      firstItem.click();
+    } else {
+      // No dropdown match — leave selectedParty null; createPickList will handle
+      g('party-dropdown').style.display = 'none';
+      g('part-search').focus();
+    }
+  }
+  if (e.key === 'Escape') {
+    g('party-dropdown').style.display = 'none';
+  }
+});
+
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('.party-select-wrap')) {
+    const dd = g('party-dropdown');
+    if (dd) dd.style.display = 'none';
+  }
+});
+
+function selectParty(idx) {
+  selectedParty = partyResults[idx];
+  g('party-search').value = selectedParty.name;
+  if (selectedParty.default_discount) {
+    g('discount-input').value = selectedParty.default_discount;
+  }
+  g('party-dropdown').style.display = 'none';
+  g('part-search').focus();
+}
+
+async function createNewParty(name) {
+  if (!name) return;
+  try {
+    const r = await sb('/rest/v1/parties', {
+      method: 'POST',
+      headers: { ...H(), Prefer: 'return=representation' },
+      body: JSON.stringify({ name, code: Date.now() }),
+    });
+    const p = Array.isArray(r) ? r[0] : r;
+    partiesLoaded.push(p);
+    selectedParty = p;
+    g('party-search').value = p.name;
+    g('party-dropdown').style.display = 'none';
+    toast('✓ New party created');
+    g('part-search').focus();
+  } catch(e) { toast('Error: ' + e.message); }
+}
+
+// ══ BILLING — SEARCH ═════════════════════════════════════════
+let searchResultsData    = [];
+let selectedResultIdx    = -1;
+let _currentSearchResults = [];
+let _pendingResultIdx    = -1;
+
+g('part-search').addEventListener('input', function() {
+  const q = this.value.trim();
+  if (!q) {
+    g('search-results').innerHTML =
+      '<div class="results-hint">Type to search 7,673 parts by number or description</div>';
+    searchResultsData = []; _currentSearchResults = [];
+    selectedResultIdx = -1; _pendingResultIdx = -1; return;
+  }
+  searchResultsData = searchParts(q);
+  _currentSearchResults = searchResultsData;
+  selectedResultIdx = searchResultsData.length > 0 ? 0 : -1;
+  _pendingResultIdx = -1;
+  renderSearchResults(searchResultsData);
+});
+
+function renderSearchResults(results) {
+  if (!results || !results.length) {
+    g('search-results').innerHTML =
+      '<div class="results-hint" style="color:var(--muted)">No parts found</div>';
+    return;
+  }
+  g('search-results').innerHTML = results.map((p, i) => `
+    <div class="result-row ${i === selectedResultIdx ? 'selected' : ''}"
+      id="rrow-${i}" data-idx="${i}"
+      onclick="selectResultRow(${i})">
+      <div class="result-pn">${p.part_no}</div>
+      <div class="result-desc">${p.description}</div>
+      <div class="result-bin">${p.bin1 || '—'}</div>
+      <div class="result-mrp">₹${p.mrp}</div>
+      <div class="result-qty-wrap" id="rqty-${i}">
+        <span style="color:var(--muted);font-size:11px">QTY:</span>
+        <input class="inline-qty-input" id="iqty-${i}"
+          type="number" min="1" value="1"
+          style="width:56px;padding:4px 6px;font-size:14px;
+            font-family:var(--font);font-weight:700;
+            background:var(--bg);border:2px solid var(--y);
+            color:var(--y);border-radius:4px;text-align:center"
+          onkeydown="handleInlineQty(event,${i})"
+          onclick="event.stopPropagation()">
+        <button onclick="event.stopPropagation();confirmInlineQty(${i})"
+          style="background:var(--y);border:none;border-radius:4px;
+            color:#000;font-weight:800;padding:4px 10px;cursor:pointer;font-size:13px">
+          ADD
+        </button>
+        <button onclick="event.stopPropagation();cancelInlineQty(${i})"
+          style="background:none;border:1px solid var(--border);border-radius:4px;
+            color:var(--muted);padding:4px 8px;cursor:pointer;font-size:12px">
+          ✕
+        </button>
+      </div>
+    </div>`).join('');
+}
+
+function selectResultRow(idx) {
+  if (_pendingResultIdx === idx) { confirmInlineQty(idx); return; }
+  if (_pendingResultIdx >= 0) cancelInlineQty(_pendingResultIdx);
+  document.querySelectorAll('.result-row').forEach(r => r.classList.remove('selected'));
+  const row = g('rrow-' + idx);
+  if (row) row.classList.add('selected');
+  selectedResultIdx = idx;
+  const qtyWrap = g('rqty-' + idx);
+  if (qtyWrap) {
+    qtyWrap.style.display = 'flex';
+    _pendingResultIdx = idx;
+    setTimeout(() => { const inp = g('iqty-' + idx); if (inp) { inp.focus(); inp.select(); } }, 30);
+  }
+}
+
+function handleInlineQty(event, idx) {
+  if (event.key === 'Enter') { event.preventDefault(); confirmInlineQty(idx); }
+  if (event.key === 'Escape') { cancelInlineQty(idx); g('part-search').focus(); }
+}
+
+function confirmInlineQty(idx) {
+  const inp = g('iqty-' + idx);
+  const qty = Math.max(1, parseInt(inp?.value) || 1);
+  const part = _currentSearchResults[idx];
+  if (!part) return;
+  const existing = cart.find(c => c.part_no === part.part_no);
+  if (existing) { existing.qty += qty; }
+  else { cart.push({ ...part, qty }); }
+  renderCart();
+  updateSummary();
+  g('part-search').value = '';
+  g('search-results').innerHTML =
+    `<div class="results-hint" style="color:var(--green)">✓ ${part.part_no} × ${qty} added</div>`;
+  searchResultsData = []; _currentSearchResults = [];
+  selectedResultIdx = -1; _pendingResultIdx = -1;
+  g('part-search').focus();
+  toast('✓ ' + part.part_no + ' × ' + qty);
+}
+
+function cancelInlineQty(idx) {
+  const qtyWrap = g('rqty-' + idx);
+  if (qtyWrap) qtyWrap.style.display = 'none';
+  const row = g('rrow-' + idx);
+  if (row) row.classList.remove('selected');
+  _pendingResultIdx = -1;
+}
+
+function moveSelection(dir) {
+  if (!searchResultsData.length) return;
+  if (_pendingResultIdx >= 0) cancelInlineQty(_pendingResultIdx);
+  selectedResultIdx = Math.max(0,
+    Math.min(searchResultsData.length - 1, selectedResultIdx + dir));
+  renderSearchResults(searchResultsData);
+  const rows = g('search-results').querySelectorAll('.result-row');
+  rows[selectedResultIdx]?.scrollIntoView({block:'nearest'});
+}
+
+function addSelectedToCart() {
+  // Redirect to new inline qty flow
+  if (selectedResultIdx >= 0) selectResultRow(selectedResultIdx);
+  else if (_currentSearchResults.length > 0) selectResultRow(0);
+}
+
+function clearSearch() {
+  g('part-search').value = '';
+  g('search-results').innerHTML =
+    '<div class="results-hint">Type to search 7,673 parts</div>';
+  searchResultsData = []; selectedResultIdx = -1;
+}
+
+// ══ BILLING — CART ════════════════════════════════════════════
+let cart = [];
+
+function addToCart(part) {
+  const existing = cart.find(c => c.part_no === part.part_no);
+  if (existing) { existing.qty += 1; }
+  else { cart.push({ ...part, qty: 1 }); }
+  renderCart();
+  g('part-search').value = '';
+  g('search-results').innerHTML =
+    `<div class="results-hint" style="color:var(--green)">
+      ✓ ${part.part_no} added — search for next part</div>`;
+  searchResultsData = []; selectedResultIdx = -1;
+  setTimeout(() => { if (g('part-search').value === '') clearSearch(); }, 1500);
+}
+
+function changeQty(idx, delta) {
+  cart[idx].qty = Math.max(1, cart[idx].qty + delta);
+  renderCart();
+}
+function setQty(idx, val) {
+  cart[idx].qty = Math.max(1, parseInt(val) || 1);
+  renderCart();
+}
+function removeFromCart(idx) {
+  cart.splice(idx, 1);
+  renderCart();
+}
+function clearCart() {
+  cart = [];
+  renderCart();
+}
+
+function renderCart() {
+  const disc = parseFloat(g('discount-input').value) || 0;
+  g('cart-count').textContent = cart.length + ' item' + (cart.length !== 1 ? 's' : '');
+  if (!cart.length) {
+    g('cart-items').innerHTML = `<div class="cart-empty">
+      <div style="font-size:28px;opacity:.2">🛒</div>
+      <div style="color:var(--muted);font-size:12px">Search and add parts</div>
+    </div>`;
+    g('cart-summary').style.display = 'none';
+    g('cart-total').textContent = '₹0';
+    return;
+  }
+  g('cart-items').innerHTML = cart.map((item, i) => {
+    const lineAmt = item.mrp * item.qty;
+    const discAmt = lineAmt * disc / 100;
+    const net     = lineAmt - discAmt;
+    return `<div class="cart-row">
+      <div class="cart-pn">${item.part_no}</div>
+      <div class="cart-desc" title="${item.description}">${item.description}</div>
+      <div class="cart-bin">${item.bin1 || '—'}</div>
+      <div class="cart-mrp">₹${item.mrp}</div>
+      <div class="cart-qty-wrap">
+        <button onclick="changeQty(${i},-1)">−</button>
+        <input class="qty-input" type="number" value="${item.qty}" min="1"
+          onchange="setQty(${i},this.value)"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();
+            document.getElementById('part-search').focus();}">
+        <button onclick="changeQty(${i},1)">+</button>
+      </div>
+      <div class="cart-net">₹${net.toFixed(2)}</div>
+      <button class="cart-del" onclick="removeFromCart(${i})">✕</button>
+    </div>`;
+  }).join('');
+  updateSummary();
+}
+
+function updateSummary() {
+  const disc     = parseFloat(g('discount-input').value) || 0;
+  const subtotal = cart.reduce((s, c) => s + c.mrp * c.qty, 0);
+  const discAmt  = subtotal * disc / 100;
+  const taxable  = subtotal - discAmt;
+  const gst      = taxable * 0.18;
+  const total    = taxable + gst;
+  g('summary-subtotal').textContent = '₹' + subtotal.toFixed(2);
+  g('summary-disc-pct').textContent = disc;
+  g('summary-disc-amt').textContent = '₹' + discAmt.toFixed(2);
+  g('summary-taxable').textContent  = '₹' + taxable.toFixed(2);
+  g('summary-gst').textContent      = '₹' + gst.toFixed(2);
+  g('summary-total').textContent    = '₹' + total.toFixed(2);
+  g('cart-total').textContent       = '₹' + total.toFixed(2);
+  g('cart-summary').style.display   = cart.length ? 'block' : 'none';
+}
+
+g('discount-input').addEventListener('input', () => {
+  if (cart.length) renderCart();
+});
+
+// ══ CREATE PICK LIST ══════════════════════════════════════════
+async function createPickList() {
+  if (!cart.length) { toast('Add parts to cart first'); return; }
+  // If user typed a party name but didn't pick from dropdown, match or create
+  if (!selectedParty) {
+    const typed = g('party-search').value.trim();
+    if (!typed) { toast('Select or type a party name'); return; }
+    const match = partiesLoaded.find(p =>
+      p.name.toUpperCase() === typed.toUpperCase());
+    if (match) {
+      selectedParty = match;
+    } else {
+      try {
+        const r = await sb('/rest/v1/parties', {
+          method: 'POST',
+          headers: { ...H(), Prefer: 'return=representation' },
+          body: JSON.stringify({ name: typed, code: Date.now(), default_discount: 0 }),
+        });
+        selectedParty = Array.isArray(r) ? r[0] : r;
+        partiesLoaded.push(selectedParty);
+        toast('New party created: ' + typed);
+      } catch(e) { toast('Could not create party: ' + e.message); return; }
+    }
+  }
+  const btn = g('create-pl-btn');
+  btn.textContent = 'Creating…'; btn.disabled = true;
+  try {
+    const disc  = parseFloat(g('discount-input').value) || 0;
+    const notes = g('invoice-notes').value.trim();
+    const plNo  = 'PL-' + Date.now().toString(36).toUpperCase();
+    const hdr = await sb('/rest/v1/pick_lists', {
+      method: 'POST',
+      headers: { ...H(), Prefer: 'return=representation' },
+      body: JSON.stringify({
+        pick_list_no:       plNo,
+        status:             'OPEN',
+        party_id:           selectedParty.id,
+        party_name:         selectedParty.name,
+        party_code:         selectedParty.code,
+        discount:           disc,
+        notes:              notes || null,
+        created_by:         userId,
+        created_by_desktop: desktopId,
+        order_no:           '',
+      }),
+    });
+    const pl = Array.isArray(hdr) ? hdr[0] : hdr;
+    if (!pl?.id) throw new Error('Failed to create pick list');
+    const lines = cart.map(item => ({
+      pick_list_id: pl.id,
+      part_no:      item.part_no,
+      description:  item.description,
+      mrp:          item.mrp,
+      order_qty:    item.qty,
+      bin_location: item.bin1 || '',
+      hsn:          item.hsn || 87141090,
+      status:       'PENDING',
+    }));
+    for (let i = 0; i < lines.length; i += 100) {
+      await sb('/rest/v1/pick_list_lines', {
+        method: 'POST',
+        headers: { ...H(), Prefer: 'return=minimal' },
+        body: JSON.stringify(lines.slice(i, i+100)),
+      });
+    }
+    toast(`✓ ${plNo} created — ${cart.length} lines — pickers notified`);
+    clearCart();
+    selectedParty = null;
+    g('party-search').value = '';
+    g('discount-input').value = '';
+    g('invoice-notes').value = '';
+  } catch(e) {
+    toast('Error: ' + e.message);
+  } finally {
+    btn.textContent = 'Ctrl+S — CREATE PICK LIST';
+    btn.disabled = false;
+  }
+}
+
+// ══ KEYBOARD SHORTCUTS ═══════════════════════════════════════
+document.addEventListener('keydown', e => {
+  if (e.key === '/' &&
+      document.activeElement !== g('part-search') &&
+      document.activeElement !== g('party-search') &&
+      document.activeElement?.tagName !== 'INPUT' &&
+      document.activeElement?.tagName !== 'TEXTAREA') {
+    e.preventDefault();
+    g('part-search')?.focus();
+    return;
+  }
+  if (e.ctrlKey && e.key === 's') {
+    e.preventDefault();
+    createPickList();
+    return;
+  }
+  if (document.activeElement === g('part-search')) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); moveSelection(1); }
+    if (e.key === 'ArrowUp')   { e.preventDefault(); moveSelection(-1); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (selectedResultIdx >= 0) selectResultRow(selectedResultIdx);
+      else if (_currentSearchResults.length > 0) selectResultRow(0);
+    }
+    if (e.key === 'Escape')    { clearSearch(); }
+  }
+});
+
+// ══ PICKLIST UPDATE ═══════════════════════════════════════════
+let currentPL     = null;
+let currentPLLines = [];
+let lockedByUs    = false;
+
+async function loadPickListsForUpdate() {
+  g('pl-list-items').innerHTML = '<div class="empty"><div class="spin"></div></div>';
+  try {
+    const rows = await sb(
+      `/rest/v1/pick_lists?select=*` +
+      `&status=in.(OPEN,IN_PROGRESS)` +
+      `&order=created_at.desc`);
+    g('pl-list-count').textContent = (rows || []).length + ' open';
+    if (!rows || !rows.length) {
+      g('pl-list-items').innerHTML =
+        '<div class="empty"><div class="empty-txt">No open pick lists</div></div>';
+      return;
+    }
+    g('pl-list-items').innerHTML = rows.map(pl => `
+      <div class="pl-list-item" id="pli-${pl.id}" onclick="openPickList('${pl.id}')">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between">
+          <div class="pl-item-no">${pl.pick_list_no || pl.id.slice(-8).toUpperCase()}</div>
+          <button onclick="event.stopPropagation();deletePickList('${pl.id}','${pl.pick_list_no || pl.id.slice(-8)}')"
+            style="background:none;border:none;color:var(--muted);cursor:pointer;
+              font-size:14px;padding:0 2px;line-height:1"
+            title="Delete">✕</button>
+        </div>
+        <div class="pl-item-party">${pl.party_name || '—'}</div>
+        <div class="pl-item-meta">
+          ${fmtDate(pl.created_at)} · ${pl.discount || 0}% disc
+          ${pl.notes ? '· ' + pl.notes : ''}
+        </div>
+      </div>`).join('');
+  } catch(e) { toast('Error loading pick lists: ' + e.message); }
+}
+
+async function openPickList(plId) {
+  // Highlight selected
+  document.querySelectorAll('.pl-list-item').forEach(el => el.classList.remove('active'));
+  g('pli-' + plId)?.classList.add('active');
+
+  // Show loading
+  g('pl-placeholder').style.display = 'none';
+  const editContent = g('pl-edit-content');
+  editContent.style.display = 'flex';
+  g('ple-lines-body').innerHTML =
+    '<tr><td colspan="10" style="text-align:center;padding:24px"><span class="spin"></span></td></tr>';
+
+  // Acquire lock
+  const lockResult = await acquireLock(plId);
+  if (lockResult !== true) {
+    g('lock-banner').style.display = 'block';
+    g('lock-banner').textContent   = `🔒 Being edited by ${lockResult} — please wait`;
+    lockedByUs = false;
+  } else {
+    g('lock-banner').style.display = 'none';
+    lockedByUs = true;
+  }
+
+  try {
+    const [pl, lines] = await Promise.all([
+      sb(`/rest/v1/pick_lists?id=eq.${plId}&select=*`),
+      sb(`/rest/v1/pick_list_lines?pick_list_id=eq.${plId}&select=*&order=id`),
+    ]);
+    currentPL     = Array.isArray(pl) ? pl[0] : pl;
+    currentPLLines = lines || [];
+
+    g('ple-title').textContent   = currentPL.pick_list_no || plId.slice(-8);
+    g('ple-party').textContent   = currentPL.party_name || '—';
+    g('ple-discount').value      = currentPL.discount || 0;
+    g('ple-invoice').value       = currentPL.invoice_number || '';
+    g('ple-meta').textContent    =
+      fmtDate(currentPL.created_at) + ' · ' + (currentPL.created_by_desktop || '—');
+
+    renderPLLines();
+  } catch(e) {
+    toast('Error: ' + e.message);
+  }
+}
+
+function renderPLLines() {
+  const disc = parseFloat(g('ple-discount').value) || 0;
+  let total  = 0;
+  g('ple-lines-body').innerHTML = currentPLLines.map((l, i) => {
+    const fqty   = l.final_qty ?? l.order_qty ?? 0;
+    const fmrp   = l.final_mrp ?? l.mrp ?? 0;
+    const isN    = l.is_unavailable;
+    const isS    = l.is_short || (fqty < (l.order_qty || 0));
+    const net    = isN ? 0 : fqty * fmrp * (1 - disc/100);
+    if (!isN) total += net;
+    return `<tr style="${isN ? 'opacity:.45' : ''}">
+      <td class="mono" style="color:var(--muted)">${i+1}</td>
+      <td class="mono-y" style="font-weight:700">${l.part_no}</td>
+      <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;
+        white-space:nowrap">${l.description || '—'}</td>
+      <td style="text-align:right;font-family:var(--font)">${l.order_qty || 0}</td>
+      <td style="text-align:right;font-family:var(--font);color:var(--muted)">
+        ${l.picked_qty ?? '—'}</td>
+      <td style="text-align:right">
+        <input class="edit-inp" type="number" min="0"
+          value="${fqty}" style="width:70px;text-align:right"
+          onchange="setPLLineFinalQty(${i},this.value)">
+      </td>
+      <td style="text-align:right">
+        <input class="edit-inp" type="number" min="0"
+          value="${fmrp}" style="width:75px;text-align:right"
+          onchange="setPLLineFinalMrp(${i},this.value)">
+      </td>
+      <td style="text-align:right;font-family:var(--font);font-weight:700">
+        ${isN ? '—' : '₹' + net.toFixed(2)}</td>
+      <td style="text-align:center">
+        <input type="checkbox" ${isS ? 'checked' : ''}
+          onchange="currentPLLines[${i}].is_short=this.checked">
+      </td>
+      <td style="text-align:center">
+        <input type="checkbox" ${isN ? 'checked' : ''}
+          onchange="setPLLineUnavail(${i},this.checked)">
+      </td>
+    </tr>`;
+  }).join('');
+
+  const gst   = total * 0.18;
+  const final = total + gst;
+  g('ple-summary-lines').textContent =
+    currentPLLines.length + ' lines · taxable ₹' + total.toFixed(2) +
+    ' · GST ₹' + gst.toFixed(2);
+  g('ple-summary-total').textContent = '₹' + final.toFixed(2);
+}
+
+function setPLLineFinalQty(i, val) {
+  const qty = parseFloat(val) || 0;
+  currentPLLines[i].final_qty = qty;
+  if (qty < (currentPLLines[i].order_qty || 0)) {
+    currentPLLines[i].is_short = true;
+  }
+  renderPLLines();
+}
+function setPLLineFinalMrp(i, val) {
+  currentPLLines[i].final_mrp = parseFloat(val) || 0;
+  renderPLLines();
+}
+function setPLLineUnavail(i, checked) {
+  currentPLLines[i].is_unavailable = checked;
+  if (checked) { currentPLLines[i].final_qty = 0; }
+  renderPLLines();
+}
+function recalcEditLines() { renderPLLines(); }
+
+async function savePickList() {
+  if (!currentPL) return;
+  if (!lockedByUs) { toast('Cannot save — lock not held'); return; }
+  try {
+    const disc = parseFloat(g('ple-discount').value) || 0;
+    const invNo = g('ple-invoice').value.trim();
+
+    // Update each line
+    for (const l of currentPLLines) {
+      const fqty = l.final_qty ?? l.order_qty;
+      const fmrp = l.final_mrp ?? l.mrp;
+      await sb(`/rest/v1/pick_list_lines?id=eq.${l.id}`, {
+        method: 'PATCH',
+        headers: { ...H(), Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          final_qty:      fqty,
+          final_mrp:      fmrp,
+          is_short:       l.is_short || false,
+          is_unavailable: l.is_unavailable || false,
+        }),
+      });
+    }
+
+    // Log shortages
+    const shortLines = currentPLLines.filter(l =>
+      !l.is_unavailable && l.is_short && (l.final_qty < l.order_qty));
+    if (shortLines.length) {
+      const weekStart = new Date();
+      weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1);
+      const ws = weekStart.toISOString().slice(0, 10);
+      await sb('/rest/v1/shortages', {
+        method: 'POST',
+        headers: { ...H(), Prefer: 'return=minimal' },
+        body: JSON.stringify(shortLines.map(l => ({
+          pick_list_id:  currentPL.id,
+          part_no:       l.part_no,
+          description:   l.description,
+          ordered_qty:   l.order_qty,
+          fulfilled_qty: l.final_qty ?? 0,
+          short_qty:     (l.order_qty || 0) - (l.final_qty ?? 0),
+          party_name:    currentPL.party_name,
+          week_start:    ws,
+        }))),
+      });
+    }
+
+    // Finalize pick list
+    await sb(`/rest/v1/pick_lists?id=eq.${currentPL.id}`, {
+      method: 'PATCH',
+      headers: { ...H(), Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        status:        'FINALIZED',
+        invoice_number: invNo || null,
+        discount:      disc,
+        finalized_at:  new Date().toISOString(),
+      }),
+    });
+
+    // Release lock
+    await releaseLock(currentPL.id);
+
+    toast('✓ Pick list finalized — shortages logged');
+    closePLEditor();
+    loadPickListsForUpdate();
+  } catch(e) { toast('Save error: ' + e.message); }
+}
+
+function closePLEditor() {
+  if (currentPL && lockedByUs) releaseLock(currentPL.id).catch(()=>{});
+  currentPL = null; currentPLLines = []; lockedByUs = false;
+  g('pl-edit-content').style.display = 'none';
+  g('pl-placeholder').style.display  = 'flex';
+  document.querySelectorAll('.pl-list-item').forEach(el => el.classList.remove('active'));
+}
+
+// ══ DELETE PICK LIST ═════════════════════════════════════════
+async function deletePickList(id, no) {
+  if (!confirm('Delete pick list ' + no + '?\nThis cannot be undone.')) return;
+  try {
+    await sb('/rest/v1/pick_list_lines?pick_list_id=eq.' + id,
+      { method: 'DELETE', headers: H() });
+    await sb('/rest/v1/pick_list_scans?pick_list_id=eq.' + id,
+      { method: 'DELETE', headers: H() }).catch(() => {});
+    await sb('/rest/v1/picklist_locks?pick_list_id=eq.' + id,
+      { method: 'DELETE', headers: H() }).catch(() => {});
+    await sb('/rest/v1/pick_lists?id=eq.' + id,
+      { method: 'DELETE', headers: H() });
+    toast('✓ Pick list deleted');
+    if (currentPL?.id === id) closePLEditor();
+    loadPickListsForUpdate();
+  } catch(e) { toast('Delete error: ' + e.message); }
+}
+
+// ══ DELETE GRN ════════════════════════════════════════════════
+async function deleteGrn(id, no) {
+  if (!confirm('Delete GRN ' + no + '?\nThis cannot be undone.')) return;
+  try {
+    await sb('/rest/v1/grn_movements?grn_id=eq.' + id,
+      { method: 'DELETE', headers: H() }).catch(() => {});
+    await sb('/rest/v1/grn_lines?grn_id=eq.' + id,
+      { method: 'DELETE', headers: H() });
+    await sb('/rest/v1/grn_headers?id=eq.' + id,
+      { method: 'DELETE', headers: H() });
+    toast('✓ GRN deleted');
+    refreshGrn();
+  } catch(e) { toast('Delete error: ' + e.message); }
+}
+
+// ══ PICKLIST LOCK ════════════════════════════════════════════
+async function acquireLock(pickListId) {
+  try {
+    // Release stale locks (> 10 min)
+    await sb('/rest/v1/picklist_locks?locked_at=lt.' +
+      encodeURIComponent(new Date(Date.now() - 10*60*1000).toISOString()), {
+      method: 'DELETE', headers: H(),
+    }).catch(() => {});
+    // Try to insert
+    await sb('/rest/v1/picklist_locks', {
+      method: 'POST',
+      headers: { ...H(), Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        pick_list_id: pickListId,
+        locked_by:    desktopId,
+        locked_at:    new Date().toISOString(),
+      }),
+    });
+    return true;
+  } catch(e) {
+    // Lock exists
+    try {
+      const lock = await sb('/rest/v1/picklist_locks?pick_list_id=eq.' + pickListId);
+      if (lock?.[0]?.locked_by === desktopId) return true;
+      return lock?.[0]?.locked_by || 'Another desktop';
+    } catch(_) { return true; }
+  }
+}
+
+async function releaseLock(pickListId) {
+  try {
+    await sb('/rest/v1/picklist_locks?pick_list_id=eq.' + pickListId, {
+      method: 'DELETE', headers: H(),
+    });
+  } catch(_) {}
+}
+
+// ══ MARG CSV EXPORT ══════════════════════════════════════════
+function exportMargCsvCurrent() {
+  if (!currentPL || !currentPLLines.length) { toast('No pick list open'); return; }
+  exportMargCsv(currentPL, currentPLLines);
+}
+
+function exportMargCsv(pickList, lines) {
+  const today   = new Date();
+  const dateStr = today.toLocaleDateString('en-IN');
+  let grandTotal = 0;
+  const disc = pickList.discount || 0;
+
+  const computed = lines
+    .filter(l => !l.is_unavailable && (l.final_qty || l.order_qty) > 0)
+    .map(l => {
+      const qty        = l.final_qty ?? l.order_qty ?? 0;
+      const mrp        = l.final_mrp ?? l.mrp ?? 0;
+      const discAmt    = mrp * disc / 100;
+      const netPrice   = mrp - discAmt;
+      const assessable = netPrice * qty;
+      const cgst       = assessable * 0.09;
+      const sgst       = assessable * 0.09;
+      const lineTotal  = assessable + cgst + sgst;
+      grandTotal += lineTotal;
+      return { l, qty, mrp, discAmt, netPrice, assessable, cgst, sgst, lineTotal };
+    });
+
+  const header = [
+    'Dealer Code','Record Updated dt','LOGIN','Location Code',
+    'Customer Name','Customer Code','Customer Category','Invoice Number',
+    'Invoice Date','Parent','Sale return Date','Invoice Status','Voucher','Type',
+    'Part No','Part Name','UOM','HSN Number','Product Type','Product Category',
+    'GST Category','GST Sub-Category','Quantity','Unit Price',
+    'Line Item Discount %','Line Item Discount','Net Selling Price',
+    'Assessable Value','VAT %','VAT Amount','Freight Amt','Packaging Charges',
+    'CGST %','CGST Amt','SGST %','SGST Amt','UT GST %','UT GST Amt',
+    'IGST %','IGST Amt','Additional Tax Amt','Additional Tax Amt2',
+    'Additional Tax Amt3','Additional Tax Amt4','Additional Tax Amt5',
+    'Cess %','Cess Amt','Total Invoice Amount','Narration','Cancellation Date',
+    'Invoice Format','Executive Name','Additional Discount %','Cash Discount %',
+    'Credit Days','Invoice Type','FRT PKG CGST %','FRT PKG CGST AMT',
+    'FRT PKG SGST/UTGST %','FRT PKG SGST/UTGST AMT','FRT PKG IGST %',
+    'FRT PKG IGST AMT','FRT PKG CESS %','FRT PKG CESS AMT',
+  ];
+
+  const rows = [header];
+  computed.forEach(({ l, qty, mrp, discAmt, netPrice, assessable, cgst, sgst }) => {
+    const row = new Array(64).fill('');
+    row[0]  = DEALER;
+    row[1]  = dateStr;
+    row[2]  = LOGIN;
+    row[3]  = LOC;
+    row[4]  = pickList.party_name;
+    row[5]  = pickList.party_code || '';
+    row[7]  = ''; // Marg auto-assigns invoice number
+    row[8]  = dateStr;
+    row[14] = l.part_no;
+    row[15] = l.description || '';
+    row[16] = 'NOS';
+    row[17] = l.hsn || 87141090;
+    row[21] = 18;
+    row[22] = qty;
+    row[23] = mrp;
+    row[24] = disc;
+    row[25] = (discAmt * qty).toFixed(4);
+    row[26] = netPrice.toFixed(4);
+    row[27] = assessable.toFixed(4);
+    row[32] = 9;
+    row[33] = cgst.toFixed(5);
+    row[34] = 9;
+    row[35] = sgst.toFixed(5);
+    row[47] = grandTotal.toFixed(5);
+    rows.push(row);
+  });
+
+  const csv = rows.map(r =>
+    r.map(v => v === '' ? '' : `"${String(v).replace(/"/g,'""')}"`)
+    .join(',')
+  ).join('\r\n');
+
+  const fname = `MARG_${(pickList.party_name||'party').replace(/[^A-Z0-9]/gi,'_')}_${Date.now()}.csv`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = fname;
+  a.click();
+  toast('✓ Marg CSV exported: ' + fname);
+  setTimeout(() => go('closure'), 600);
+}
+
+// ══ PRINT PICK LIST ══════════════════════════════════════════
+function printPickList() {
+  if (!currentPL) { toast('Open a pick list first'); return; }
+  const lines = currentPLLines || [];
+  const disc  = currentPL.discount || 0;
+  let subtotal = 0;
+  const rows = lines.map((l, i) => {
+    const qty = parseFloat(l.final_qty ?? l.order_qty ?? 0);
+    const mrp = parseFloat(l.final_mrp ?? l.mrp ?? 0);
+    const net = mrp * qty * (1 - disc/100);
+    subtotal += net;
+    return `<tr>
+      <td style="padding:6px 8px;border:1px solid #ddd">${i+1}</td>
+      <td style="padding:6px 8px;border:1px solid #ddd;font-family:monospace;font-weight:bold">${l.part_no}</td>
+      <td style="padding:6px 8px;border:1px solid #ddd">${l.description||''}</td>
+      <td style="padding:6px 8px;border:1px solid #ddd;text-align:center">${l.bin_location||'—'}</td>
+      <td style="padding:6px 8px;border:1px solid #ddd;text-align:center;font-weight:bold">${qty}</td>
+      <td style="padding:6px 8px;border:1px solid #ddd;text-align:right">₹${mrp}</td>
+      <td style="padding:6px 8px;border:1px solid #ddd;text-align:right">₹${net.toFixed(2)}</td>
+      <td style="padding:6px 8px;border:1px solid #ddd;text-align:center">□</td>
+    </tr>`;
+  }).join('');
+  const gst   = subtotal * 0.18;
+  const total = subtotal + gst;
+  const date  = new Date().toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'});
+  const html  = `<!DOCTYPE html><html><head>
+    <meta charset="UTF-8">
+    <title>Pick List ${currentPL.pick_list_no}</title>
+    <style>
+      body{font-family:Arial,sans-serif;font-size:12px;margin:20px;color:#000}
+      h2{margin:0 0 2px 0;font-size:16px}
+      .meta{color:#555;font-size:11px;margin-bottom:12px}
+      table{width:100%;border-collapse:collapse}
+      th{background:#1a1a1a;color:#F5C800;padding:7px 8px;text-align:left;
+        font-size:11px;border:1px solid #000}
+      .totals{margin-top:16px;text-align:right;font-size:13px}
+      .totals td{padding:3px 8px}
+      .grand{font-weight:bold;font-size:15px}
+      .footer{margin-top:24px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px}
+      .sign-box{border-top:1px solid #000;padding-top:6px;font-size:11px;
+        color:#555;text-align:center}
+      @media print{button{display:none!important}body{margin:10mm}}
+    </style>
+  </head><body>
+    <button onclick="window.print()"
+      style="margin-bottom:12px;padding:7px 16px;background:#F5C800;border:none;
+        border-radius:4px;cursor:pointer;font-weight:bold;font-size:13px">
+      🖨 Print / Save PDF
+    </button>
+    <h2>YANTRAYUG HERO HUB — PICK LIST</h2>
+    <div class="meta">
+      <b>${currentPL.pick_list_no}</b> &nbsp;|&nbsp;
+      Party: <b>${currentPL.party_name||'—'}</b> &nbsp;|&nbsp;
+      Date: ${date} &nbsp;|&nbsp;
+      Discount: ${disc}% &nbsp;|&nbsp;
+      Lines: ${lines.length}
+    </div>
+    <table>
+      <thead><tr>
+        <th style="width:30px">#</th>
+        <th style="width:130px">Part No</th>
+        <th>Description</th>
+        <th style="width:70px;text-align:center">Bin</th>
+        <th style="width:50px;text-align:center">Qty</th>
+        <th style="width:70px;text-align:right">MRP</th>
+        <th style="width:80px;text-align:right">Net</th>
+        <th style="width:40px;text-align:center">✓</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <table class="totals" style="width:300px;margin-left:auto;margin-top:12px">
+      <tr><td>Subtotal</td><td style="text-align:right">₹${subtotal.toFixed(2)}</td></tr>
+      <tr><td>GST (18%)</td><td style="text-align:right">₹${gst.toFixed(2)}</td></tr>
+      <tr class="grand"><td><b>TOTAL</b></td>
+        <td style="text-align:right"><b>₹${total.toFixed(2)}</b></td></tr>
+    </table>
+    <div class="footer">
+      <div class="sign-box">Prepared by</div>
+      <div class="sign-box">Picked by</div>
+      <div class="sign-box">Checked by</div>
+    </div>
+  </body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { toast('Allow pop-ups to print'); return; }
+  w.document.write(html);
+  w.document.close();
+}
+
+// ══ GRN ═══════════════════════════════════════════════════════
+let gqLines = [];
+
+function grn_toggleCreate() {
+  const form = g('grn-quick-form');
+  const lbl  = g('grn-quick-toggle');
+  const open = form.style.display !== 'none';
+  form.style.display = open ? 'none' : 'block';
+  lbl.textContent    = open ? '▶ Expand' : '▼ Collapse';
+  if (!open) g('gq-date').value = new Date().toISOString().slice(0,10);
+}
+
+async function refreshGrn() {
+  try {
+    const grns = await sb('/rest/v1/grn_headers?select=*&order=created_at.desc');
+    const now   = new Date();
+    const month = now.toISOString().slice(0, 7);
+    const open   = (grns||[]).filter(r => r.status === 'OPEN');
+    const closed = (grns||[]).filter(r => r.status === 'CLOSED' && r.created_at?.startsWith(month));
+    g('gs-open').textContent   = open.length;
+    g('gs-closed').textContent = closed.length;
+    const lines = grns?.length > 0
+      ? await sb('/rest/v1/grn_lines?select=*&status=eq.PENDING') : [];
+    const disc  = grns?.length > 0
+      ? await sb('/rest/v1/grn_lines?select=*&or=(status.eq.SHORT,status.eq.EXCESS)') : [];
+    g('gs-lines').textContent = (lines||[]).length;
+    g('gs-disc').textContent  = (disc||[]).length;
+    g('grn-count').textContent = `${(grns||[]).length} total`;
+    g('grn-sub').textContent  = `${open.length} open`;
+    const allLines = grns?.length > 0
+       ? await sb('/rest/v1/grn_lines?select=grn_id,status') : [];
+    const byGrn = {};
+    (allLines||[]).forEach(l => {
+      if (!byGrn[l.grn_id]) byGrn[l.grn_id] = [];
+      byGrn[l.grn_id].push(l.status);
+    });
+    g('grn-body').innerHTML = !(grns||[]).length
+      ? `<tr><td colspan="8" style="padding:32px;text-align:center;color:var(--muted)">
+          No GRNs yet</td></tr>`
+      : (grns||[]).map(gr => {
+          const ls       = byGrn[gr.id] || [];
+          const complete = ls.filter(s => s === 'COMPLETE').length;
+          const short    = ls.filter(s => s === 'SHORT').length;
+          const excess   = ls.filter(s => s === 'EXCESS').length;
+          const pending  = ls.filter(s => s === 'PENDING').length;
+          const total    = ls.length;
+          const pct      = total > 0 ? Math.round(complete/total*100) : 0;
+          const badge    = gr.status === 'OPEN'
+            ? '<span class="badge badge-g">OPEN</span>'
+            : gr.status === 'CLOSED'
+            ? '<span class="badge badge-muted">CLOSED</span>'
+            : '<span class="badge badge-r">CANCELLED</span>';
+          return `<tr>
+            <td class="mono-y" style="font-weight:700">${gr.grn_number}</td>
+            <td class="mono">${gr.invoice_number}</td>
+            <td style="color:var(--muted)">${gr.supplier || 'Hero MotoCorp'}</td>
+            <td>${badge}</td>
+            <td style="min-width:140px">
+              <div style="display:flex;align-items:center;gap:8px">
+                <div style="flex:1;height:4px;background:var(--border);
+                  border-radius:2px;overflow:hidden">
+                  <div style="height:100%;width:${pct}%;
+                    background:var(--green);border-radius:2px"></div>
+                </div>
+                <span class="mono" style="font-size:10px">${pct}%</span>
+              </div>
+              <div style="display:flex;gap:6px;margin-top:4px">
+                ${complete>0?`<span class="badge badge-g" style="font-size:9px">${complete} done</span>`:''}
+                ${short>0?`<span class="badge badge-o" style="font-size:9px">${short} short</span>`:''}
+                ${excess>0?`<span class="badge badge-b" style="font-size:9px">${excess} excess</span>`:''}
+                ${pending>0?`<span class="badge badge-muted" style="font-size:9px">${pending} pending</span>`:''}
+              </div>
+            </td>
+            <td style="text-align:right;font-family:var(--font)">${total}</td>
+            <td class="mono">${fmtDate(gr.created_at)}</td>
+            <td>
+              <button onclick="deleteGrn('${gr.id}','${gr.grn_number}')"
+                style="background:none;border:1px solid var(--border);border-radius:4px;
+                  color:var(--muted);cursor:pointer;font-size:11px;padding:3px 8px">
+                ✕ Delete
+              </button>
+            </td>
+          </tr>`;
+        }).join('');
+  } catch(e) { toast('GRN error: ' + e.message); }
+}
+
+function gq_onFile(file) {
+  if (!file) return;
+  if (file.name.toLowerCase().endsWith('.pdf')) { gq_parsePdf(file); return; }
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const wb   = XLSX.read(e.target.result, {type:'array'});
+      const ws   = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+      let hdr = 0;
+      for (let i = 0; i < Math.min(8, rows.length); i++) {
+        const r = rows[i].map(c => String(c).toLowerCase());
+        if (r.some(c => c.includes('part') || c.includes('item')) &&
+            r.some(c => c.includes('qty') || c.includes('quant'))) { hdr = i; break; }
+      }
+      const h    = rows[hdr].map(c => String(c).toLowerCase());
+      const piPn = h.findIndex(c => c.includes('part') || c.includes('item'));
+      const piQty= h.findIndex(c => c.includes('qty') || c.includes('quant'));
+      gqLines = [];
+      for (let i = hdr + 1; i < rows.length; i++) {
+        const pn  = String(rows[i][piPn >= 0 ? piPn : 0] || '').trim().toUpperCase();
+        const qty = parseFloat(String(rows[i][piQty >= 0 ? piQty : 1] || '0').replace(/,/g,''));
+        if (!pn || isNaN(qty) || qty <= 0) continue;
+        if (!/^[A-Z0-9]/.test(pn)) continue;
+        gqLines.push({part_no: pn, invoiced_qty: qty});
+      }
+      g('gq-dz-title').textContent = `${file.name} (${gqLines.length} lines)`;
+      g('gq-dz').classList.add('has-file');
+      g('gq-lines-lbl').textContent = gqLines.length + ' lines';
+      g('gq-preview-body').innerHTML = gqLines.map((l,i) =>
+        `<tr><td class="mono" style="color:var(--muted)">${i+1}</td>
+         <td class="mono-y">${l.part_no}</td>
+         <td style="text-align:right;font-family:var(--font);font-weight:700">${l.invoiced_qty}</td></tr>`
+      ).join('');
+      g('gq-preview').style.display = gqLines.length ? 'block' : 'none';
+      toast(`✓ ${gqLines.length} lines loaded`);
+    } catch(err) { toast('File error: ' + err.message); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+async function gq_parsePdf(file) {
+  if (typeof pdfjsLib === 'undefined') { toast('PDF library not loaded'); return; }
+  g('gq-dz-title').textContent = 'Reading PDF…';
+  try {
+    const buf    = await file.arrayBuffer();
+    const pdf    = await pdfjsLib.getDocument({data: buf}).promise;
+    const PART_RE = /^[0-9A-Z]{8,16}S$/;
+    let invoiceNo = '';
+    const allLines = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page  = await pdf.getPage(p);
+      const tc    = await page.getTextContent();
+      const items = tc.items.sort((a,b) =>
+        (b.transform[5]-a.transform[5]) || (a.transform[4]-b.transform[4]));
+      let cur = [], lastY = null;
+      for (const it of items) {
+        const y = Math.round(it.transform[5]);
+        if (lastY !== null && Math.abs(y - lastY) > 6) {
+          if (cur.length) allLines.push(cur.map(i=>i.str).join(' '));
+          cur = [];
+        }
+        cur.push(it); lastY = y;
+      }
+      if (cur.length) allLines.push(cur.map(i=>i.str).join(' '));
+    }
+    for (const ln of allLines) {
+      const m = ln.match(/invoice\s*(?:no\.?|number|#)?\s*[:\-]?\s*([A-Z0-9\/\-]{5,30})/i);
+      if (m) { invoiceNo = m[1].trim(); break; }
+    }
+    if (invoiceNo && !g('gq-invoice').value.trim()) g('gq-invoice').value = invoiceNo;
+    gqLines = [];
+    for (const ln of allLines) {
+      const parts = ln.trim().split(/\s+/);
+      const pnIdx = parts.findIndex(p => PART_RE.test(p));
+      if (pnIdx < 0) continue;
+      const pn = parts[pnIdx];
+      let qty = 0;
+      for (let k = pnIdx + 1; k < parts.length; k++) {
+        const n = parseFloat(parts[k].replace(/,/g,''));
+        if (!isNaN(n) && n > 0) { qty = n; break; }
+      }
+      if (qty > 0) gqLines.push({part_no: pn, invoiced_qty: qty});
+    }
+    g('gq-dz-title').textContent = `${file.name} (${gqLines.length} lines)`;
+    g('gq-dz').classList.add('has-file');
+    g('gq-lines-lbl').textContent = gqLines.length + ' lines';
+    g('gq-preview-body').innerHTML = gqLines.map((l,i) =>
+      `<tr><td class="mono" style="color:var(--muted)">${i+1}</td>
+       <td class="mono-y">${l.part_no}</td>
+       <td style="text-align:right;font-family:var(--font);font-weight:700">${l.invoiced_qty}</td></tr>`
+    ).join('');
+    g('gq-preview').style.display = gqLines.length ? 'block' : 'none';
+    toast(`✓ ${gqLines.length} lines from PDF`);
+  } catch(err) {
+    toast('PDF error: ' + err.message);
+    g('gq-dz-title').textContent = 'Error reading PDF';
+  }
+}
+
+async function gq_createGrn() {
+  const inv = g('gq-invoice').value.trim().toUpperCase();
+  if (!inv) { toast('Enter invoice number'); return; }
+  const btn = g('gq-create-btn');
+  btn.textContent = 'Creating…'; btn.disabled = true;
+  try {
+    const hdr = await sb('/rest/v1/grn_headers', {
+      method: 'POST',
+      headers: { ...H(), Prefer: 'return=representation' },
+      body: JSON.stringify({
+        invoice_number: inv,
+        invoice_date:   g('gq-date').value || null,
+        supplier:       g('gq-supplier').value.trim() || 'Hero MotoCorp',
+        notes:          g('gq-notes').value.trim() || null,
+      }),
+    });
+    const grn = Array.isArray(hdr) ? hdr[0] : hdr;
+    if (!grn?.id) throw new Error('Header creation failed');
+    if (gqLines.length > 0) {
+      const payload = gqLines.map(l => ({
+        grn_id: grn.id, part_no: l.part_no,
+        part_name: '', invoiced_qty: l.invoiced_qty,
+      }));
+      for (let i = 0; i < payload.length; i += 100) {
+        await sb('/rest/v1/grn_lines', {
+          method: 'POST',
+          headers: { ...H(), Prefer: 'return=minimal' },
+          body: JSON.stringify(payload.slice(i, i+100)),
+        });
+      }
+    }
+    const res = g('gq-result');
+    res.textContent = `✓ ${grn.grn_number || grn.id.slice(-8).toUpperCase()} created` +
+      (gqLines.length ? ` — ${gqLines.length} lines` : '');
+    res.style.display = 'block';
+    toast('✓ GRN created');
+    gqLines = [];
+    g('gq-invoice').value = '';
+    g('gq-notes').value   = '';
+    g('gq-dz').classList.remove('has-file');
+    g('gq-dz-title').textContent = 'Drop challan here (optional)';
+    g('gq-preview').style.display = 'none';
+    g('gq-lines-lbl').textContent = '0 lines';
+    setTimeout(refreshGrn, 400);
+  } catch(e) { toast('GRN error: ' + e.message); }
+  finally { btn.textContent = '✓ CREATE GRN'; btn.disabled = false; }
+}
+
+// ══ LIVE OPS ════════════════════════════════════════════════
+function startLiveTimer() {
+  clearInterval(liveTimer);
+  liveTimer = setInterval(refreshLive, 10000);
+}
+
+async function refreshLive() {
+  if (!token) return;
+  g('live-updated').textContent = 'Updated ' + fmt(new Date().toISOString());
+  g('worker-ts').textContent    = fmt(new Date().toISOString());
+  try {
+    const [counts, movements, grns] = await Promise.all([
+      sb('/rest/v1/stock_counts?select=*,scanned_by&order=scanned_at.desc&limit=100'),
+      sb('/rest/v1/grn_movements?select=*&order=created_at.desc&limit=100'),
+      sb('/rest/v1/grn_headers?select=*&status=eq.OPEN'),
+    ]);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const scansToday = (counts||[]).filter(c => c.scanned_at?.startsWith(todayStr));
+    const binsToday  = new Set(scansToday.map(c => c.bin_qr_code)).size;
+    g('ls-scans-today').textContent = scansToday.length.toLocaleString('en-IN');
+    g('ls-bins-today').textContent  = binsToday.toLocaleString('en-IN');
+    g('ls-grn-open').textContent    = (grns||[]).length;
+    refreshDevices();
+    const cutoff    = new Date(Date.now() - 2*60*60*1000).toISOString();
+    const recentSC  = (counts||[]).filter(c => c.scanned_at > cutoff);
+    const recentGM  = (movements||[]).filter(m => m.created_at > cutoff);
+    const workerMap = {};
+    recentSC.forEach(c => {
+      const uid = c.scanned_by || 'unknown';
+      if (!workerMap[uid]) workerMap[uid] = {uid, bins:0, lastAt:null, lastBin:null, lastPart:null, type:'count'};
+      workerMap[uid].bins++;
+      if (!workerMap[uid].lastAt || c.scanned_at > workerMap[uid].lastAt) {
+        workerMap[uid].lastAt = c.scanned_at;
+        workerMap[uid].lastBin = c.bin_qr_code;
+        workerMap[uid].lastPart = c.part_no;
+      }
+    });
+    recentGM.forEach(m => {
+      const uid = m.scanned_by || 'unknown';
+      if (!workerMap[uid]) workerMap[uid] = {uid, bins:0, lastAt:null, lastBin:null, lastPart:null, type:'grn'};
+      workerMap[uid].bins++;
+      if (!workerMap[uid].lastAt || m.created_at > workerMap[uid].lastAt) {
+        workerMap[uid].lastAt = m.created_at;
+        workerMap[uid].lastBin = m.bin_qr_code;
+        workerMap[uid].lastPart = m.part_no;
+        workerMap[uid].type = 'grn';
+      }
+    });
+    const workers = Object.values(workerMap);
+    g('ls-active').textContent = workers.length;
+    const grid = g('workers-grid');
+    if (!workers.length) {
+      grid.innerHTML = `<div class="empty">
+        <div class="empty-icon">📡</div>
+        <div class="empty-txt">No activity in last 2 hours</div>
+        <div class="empty-sub">Workers appear here when they scan</div>
+      </div>`;
+    } else {
+      workers.sort((a,b) => (b.lastAt||'').localeCompare(a.lastAt||''));
+      const idleCutoff = new Date(Date.now() - 10*60*1000).toISOString();
+      const maxBins    = Math.max(...workers.map(w => w.bins), 1);
+      grid.innerHTML   = workers.map(w => {
+        const isIdle    = !w.lastAt || w.lastAt < idleCutoff;
+        const pct       = Math.round(w.bins / maxBins * 100);
+        const uid_short = w.uid === 'unknown'
+          ? 'Unknown' : 'Worker ' + w.uid.slice(-6).toUpperCase();
+        const action    = w.type === 'grn'
+          ? `GRN → ${w.lastBin || '—'}` : `Count → ${w.lastBin || '—'}`;
+        return `<div class="worker-card ${isIdle ? 'idle' : 'active'}">
+          <div class="worker-name">${uid_short}</div>
+          <div class="worker-action">${action}</div>
+          <div class="worker-meta">
+            <div>
+              <div class="worker-time">${elapsed(w.lastAt)}</div>
+              <div class="mono" style="font-size:10px;margin-top:1px">
+                ${w.type === 'grn' ? 'GRN picker' : 'Stock counter'}
+              </div>
+            </div>
+            <div style="text-align:right">
+              <div class="worker-count">${w.bins}</div>
+              <div class="worker-count-lbl">bins<br>scanned</div>
+            </div>
+          </div>
+          <div class="timeline">
+            <div class="timeline-fill" style="width:${pct}%"></div>
+          </div>
+        </div>`;
+      }).join('');
+    }
+    const feed = [
+      ...(counts||[]).slice(0,30).map(c => ({
+        time: c.scanned_at, worker: c.scanned_by,
+        action: 'COUNT', part: c.part_no, bin: c.bin_qr_code, qty: c.physical_qty,
+      })),
+      ...(movements||[]).slice(0,20).map(m => ({
+        time: m.created_at, worker: m.scanned_by,
+        action: 'GRN', part: m.part_no, bin: m.bin_qr_code, qty: m.qty_placed,
+      })),
+    ].sort((a,b) => (b.time||'').localeCompare(a.time||'')).slice(0,50);
+    g('feed-body').innerHTML = !feed.length
+      ? `<tr><td colspan="6" class="empty"><div class="empty-txt">No activity</div></td></tr>`
+      : feed.map(f => `<tr>
+          <td class="mono">${fmt(f.time)}</td>
+          <td class="mono">${f.worker ? f.worker.slice(-6).toUpperCase() : '—'}</td>
+          <td><span class="badge ${f.action==='GRN'?'badge-b':'badge-y'}">${f.action}</span></td>
+          <td class="mono-y">${f.part || '—'}</td>
+          <td>${f.bin ? `<span class="bin-chip">${f.bin}</span>` : '—'}</td>
+          <td style="text-align:right;font-family:var(--font);font-weight:600">${f.qty ?? '—'}</td>
+        </tr>`).join('');
+  } catch(e) { toast('Live error: ' + e.message); }
+}
+
+async function refreshDevices() {
+  if (!token) return;
+  try {
+    const cutoff = new Date(Date.now() - 12*60*60*1000).toISOString();
+    const rows   = await sb(
+      `/rest/v1/device_sessions?select=*` +
+      `&last_seen_at=gte.${encodeURIComponent(cutoff)}` +
+      `&order=last_seen_at.desc`);
+    const grid = g('devices-grid');
+    if (!rows || !rows.length) {
+      grid.innerHTML = '<div style="color:var(--muted);font-size:12px;padding:12px">' +
+        'No devices active in past 12h</div>';
+      return;
+    }
+    const now = Date.now();
+    grid.innerHTML = rows.map(d => {
+      const lastMs  = new Date(d.last_seen_at).getTime();
+      const diffMin = (now - lastMs) / 60000;
+      const status  = diffMin < 5 ? 'active' : diffMin < 30 ? 'idle' : 'offline';
+      const color   = status==='active' ? 'var(--green)'
+                    : status==='idle'   ? 'var(--orange)' : 'var(--muted)';
+      const ago     = diffMin < 1   ? `${Math.round(diffMin*60)}s ago`
+                    : diffMin < 60  ? `${Math.floor(diffMin)}m ago`
+                    : `${Math.floor(diffMin/60)}h ago`;
+      return `<div style="background:var(--card);border:1px solid var(--border);
+        border-radius:6px;padding:12px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+          <div style="width:8px;height:8px;border-radius:50%;
+            background:${color};flex-shrink:0"></div>
+          <div style="font-weight:700;font-family:var(--font);font-size:13px">
+            ${d.device_label||'Unknown'}</div>
+        </div>
+        <div style="font-size:11px;color:var(--muted)">
+          ${d.current_mode||'—'} · ${d.current_task||'—'}</div>
+        <div style="font-size:10px;color:var(--muted);margin-top:4px">
+          ${ago} · ${d.scans_today||0} scans today</div>
+      </div>`;
+    }).join('');
+    g('devices-ts').textContent = 'Updated ' +
+      new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+  } catch(e) { /* silent */ }
+}
+
+setInterval(() => { if (token) refreshDevices(); }, 10000);
+
+// ══ REORDER ══════════════════════════════════════════════════
+let reorderData = [];
+
+async function loadReorder() {
+  g('reorder-body').innerHTML =
+    '<tr><td colspan="7" style="text-align:center;padding:24px"><span class="spin"></span></td></tr>';
+  try {
+    const rows = await sb('/rest/v1/shortages?select=*&order=logged_at.desc');
+    const map  = {};
+    (rows||[]).forEach(r => {
+      if (!map[r.part_no]) map[r.part_no] = {
+        part_no:      r.part_no,
+        description:  r.description || '',
+        times_ordered: 0,
+        total_ordered: 0,
+        times_short:   0,
+        qty_short:     0,
+      };
+      map[r.part_no].times_ordered++;
+      map[r.part_no].total_ordered += r.ordered_qty || 0;
+      if ((r.short_qty || 0) > 0) {
+        map[r.part_no].times_short++;
+        map[r.part_no].qty_short += r.short_qty;
+      }
+    });
+    reorderData = Object.values(map).sort((a,b) => b.qty_short - a.qty_short);
+    g('reorder-sub').textContent = `${reorderData.length} parts tracked`;
+    renderReorderTable(reorderData);
+  } catch(e) { toast('Reorder error: ' + e.message); }
+}
+
+function renderReorderTable(data) {
+  g('reorder-count').textContent = data.length + ' parts';
+  if (!data.length) {
+    g('reorder-body').innerHTML =
+      `<tr><td colspan="7" style="padding:32px;text-align:center;color:var(--muted)">
+        No shortage data yet</td></tr>`;
+    return;
+  }
+  g('reorder-body').innerHTML = data.map(r => {
+    const rate = r.times_ordered > 0
+      ? Math.round(r.times_short / r.times_ordered * 100) : 0;
+    const rateColor = rate >= 50 ? 'var(--red)'
+      : rate >= 25 ? 'var(--orange)' : 'var(--muted)';
+    return `<tr>
+      <td class="mono-y" style="font-weight:700">${r.part_no}</td>
+      <td>${r.description || '—'}</td>
+      <td style="text-align:right;font-family:var(--font)">${r.times_ordered}</td>
+      <td style="text-align:right;font-family:var(--font)">${r.total_ordered}</td>
+      <td style="text-align:right;font-family:var(--font);color:var(--orange)">${r.times_short}</td>
+      <td style="text-align:right;font-family:var(--font);font-weight:700;color:var(--red)">
+        ${r.qty_short}</td>
+      <td style="text-align:right;font-family:var(--font);color:${rateColor};font-weight:700">
+        ${rate}%</td>
+    </tr>`;
+  }).join('');
+}
+
+function filterReorderTable(q) {
+  const filtered = q
+    ? reorderData.filter(r =>
+        r.part_no.toUpperCase().includes(q.toUpperCase()) ||
+        r.description.toUpperCase().includes(q.toUpperCase()))
+    : reorderData;
+  renderReorderTable(filtered);
+}
+
+function exportReorderCsv() {
+  if (!reorderData.length) { toast('No data to export'); return; }
+  const header = ['Part No','Description','Times Ordered','Total Qty Ordered',
+    'Times Short','Qty Short','Short Rate %'];
+  const rows = reorderData.map(r => {
+    const rate = r.times_ordered > 0
+      ? Math.round(r.times_short / r.times_ordered * 100) : 0;
+    return [r.part_no, r.description, r.times_ordered, r.total_ordered,
+      r.times_short, r.qty_short, rate + '%'];
+  });
+  const csv = [header, ...rows].map(r =>
+    r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')
+  ).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download = `Reorder_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  toast('✓ Reorder CSV exported');
+}
+
+async function resetShortages() {
+  if (!confirm('Delete ALL shortage history? This cannot be undone.')) return;
+  try {
+    await sb('/rest/v1/shortages?id=neq.00000000-0000-0000-0000-000000000000', {
+      method: 'DELETE', headers: H(),
+    });
+    reorderData = [];
+    renderReorderTable([]);
+    g('reorder-sub').textContent = '0 parts tracked';
+    toast('✓ Shortage history cleared');
+  } catch(e) { toast('Error: ' + e.message); }
+}
+
+// ══ PARTS MASTER ════════════════════════════════════════════
+let overriddenParts = new Set();
+let partTableData   = [];
+let editingPartNo   = null;
+
+async function mergePartOverrides() {
+  try {
+    const overrides = await sb('/rest/v1/part_overrides?select=*');
+    (overrides||[]).forEach(ov => {
+      overriddenParts.add(ov.part_no);
+      const idx = PARTS_DATA.findIndex(p => p[0] === ov.part_no);
+      if (idx >= 0) {
+        if (ov.mrp  !== null && ov.mrp  !== undefined) PARTS_DATA[idx][2] = ov.mrp;
+        if (ov.bin1 !== null && ov.bin1 !== undefined) PARTS_DATA[idx][3] = ov.bin1;
+        if (ov.bin2 !== null && ov.bin2 !== undefined) PARTS_DATA[idx][4] = ov.bin2;
+        if (ov.bin3 !== null && ov.bin3 !== undefined) PARTS_DATA[idx][5] = ov.bin3;
+        if (ov.hsn  !== null && ov.hsn  !== undefined) PARTS_DATA[idx][6] = ov.hsn;
+      } else if (ov.is_new) {
+        PARTS_DATA.push([ov.part_no, ov.description || '', ov.mrp || 0,
+          ov.bin1||'', ov.bin2||'', ov.bin3||'', ov.hsn||87141090]);
+        overriddenParts.add(ov.part_no);
+      }
+    });
+    buildSearchIndex();
+  } catch(e) { console.warn('mergeOverrides:', e.message); }
+}
+
+async function loadNewParts() {
+  try {
+    const rows = await sb(
+      '/rest/v1/part_overrides?is_new=eq.true' +
+      '&order=updated_at.desc');
+
+    // Update tab badge
+    const tabBtn = g('t-parts');
+    if (tabBtn) {
+      tabBtn.textContent = (rows&&rows.length)
+        ? '🔧 Parts (' + rows.length + ' new)'
+        : '🔧 Parts Master';
+    }
+
+    const countEl = g('new-parts-count');
+    if (countEl) countEl.textContent =
+      (rows&&rows.length)
+        ? rows.length + ' awaiting review'
+        : '✓ All reviewed';
+
+    const tbody = g('new-parts-body');
+    if (!tbody) return;
+
+    tbody.innerHTML = !(rows&&rows.length)
+      ? '<tr><td colspan="5" style="text-align:center;' +
+        'padding:16px;color:var(--green)">'+
+        '✓ No new parts to review</td></tr>'
+      : rows.map(function(r) {
+          var key = r.part_no.replace(/[^A-Z0-9]/g,'');
+          return '<tr>' +
+            '<td class="mono-y" style="font-weight:700">' +
+              r.part_no + '</td>' +
+            '<td class="mono" style="color:var(--muted)">₹' +
+              (r.mrp||'—') + '</td>' +
+            '<td><input id="ndesc-' + key + '" class="inp"' +
+              ' value="' + (r.description||'') + '"' +
+              ' placeholder="Enter our description"' +
+              ' style="font-size:12px;padding:5px 8px;' +
+              'min-width:200px"></td>' +
+            '<td><input id="nbin-' + key + '" class="inp"' +
+              ' value="' + (r.bin1||'') + '"' +
+              ' placeholder="e.g. WA31-1F4"' +
+              ' style="font-size:12px;padding:5px 8px;' +
+              'text-transform:uppercase;' +
+              'font-family:var(--font);width:120px"' +
+              ' oninput="this.value=' +
+              'this.value.toUpperCase()"></td>' +
+            '<td><button class="btn"' +
+              ' style="padding:5px 10px;font-size:11px;' +
+              'min-width:unset;white-space:nowrap"' +
+              ' onclick="saveNewPart(\'' +
+              r.part_no + '\')">✓ Save</button></td>' +
+            '</tr>';
+        }).join('');
+  } catch(e) {
+    debugLog('loadNewParts: ' + e.message);
+  }
+}
+
+async function saveNewPart(partNo) {
+  var key = partNo.replace(/[^A-Z0-9]/g,'');
+  var descEl = document.getElementById('ndesc-' + key);
+  var binEl  = document.getElementById('nbin-' + key);
+  var desc = descEl ? descEl.value.trim() : '';
+  var bin1 = binEl  ? binEl.value.trim().toUpperCase() : '';
+
+  try {
+    await sb('/rest/v1/part_overrides?part_no=eq.' +
+      encodeURIComponent(partNo), {
+      method: 'PATCH',
+      headers: Object.assign({}, H(),
+        {Prefer: 'return=minimal'}),
+      body: JSON.stringify({
+        description: desc,
+        bin1: bin1,
+        is_new: false,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+
+    // Add to live search immediately
+    var existing = PARTS_DATA.findIndex(
+      function(p) { return p[0] === partNo; });
+    if (existing >= 0) {
+      if (desc) PARTS_DATA[existing][1] = desc;
+      if (bin1) PARTS_DATA[existing][3] = bin1;
+    } else {
+      PARTS_DATA.push([partNo, desc, 0, bin1,
+        '', '', 87141090]);
+    }
+    if (typeof buildSearchIndex === 'function') {
+      buildSearchIndex();
+    }
+
+    toast('✓ ' + partNo + ' saved');
+    loadNewParts();
+  } catch(e) {
+    toast('Error: ' + e.message);
+  }
+}
+
+function loadPartsTable() {
+  partTableData = [...PARTS_DATA];
+  renderPartsTable(partTableData.slice(0, 200));
+  g('pm-table-count').textContent = PARTS_DATA.length.toLocaleString('en-IN') + ' parts';
+  g('pm-count').textContent = PARTS_DATA.length.toLocaleString('en-IN') + ' parts';
+}
+
+function filterPartsTable(q) {
+  if (!q) {
+    renderPartsTable(PARTS_DATA.slice(0, 200));
+    g('pm-count').textContent = PARTS_DATA.length.toLocaleString('en-IN') + ' parts';
+    return;
+  }
+  const results = searchParts(q);
+  renderPartsTable(results.map(r => [r.part_no, r.description, r.mrp, r.bin1, r.bin2, r.bin3, r.hsn]));
+  g('pm-count').textContent = results.length + ' results';
+}
+
+function renderPartsTable(rows) {
+  g('pm-body').innerHTML = rows.map(p => {
+    const isEdited = overriddenParts.has(p[0]);
+    return `<tr>
+      <td class="mono-y" style="font-weight:700">${p[0]}
+        ${isEdited ? '<span class="badge badge-edited">EDITED</span>' : ''}
+      </td>
+      <td>${p[1] || '—'}</td>
+      <td style="text-align:right;font-family:var(--font)">₹${p[2] || 0}</td>
+      <td>${p[3] ? `<span class="bin-chip">${p[3]}</span>` : '—'}</td>
+      <td>${p[4] ? `<span class="bin-chip">${p[4]}</span>` : '—'}</td>
+      <td>${p[5] ? `<span class="bin-chip">${p[5]}</span>` : '—'}</td>
+      <td class="mono">${p[6] || 87141090}</td>
+      <td><button class="btn btn-ghost" style="padding:4px 10px;font-size:11px"
+        onclick="openPartEdit('${p[0]}')">Edit</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function openPartEdit(partNo) {
+  editingPartNo = partNo;
+  const idx = PARTS_DATA.findIndex(p => p[0] === partNo);
+  if (idx < 0) return;
+  const p = PARTS_DATA[idx];
+  g('pe-pn').value   = p[0];
+  g('pe-mrp').value  = p[2] || '';
+  g('pe-bin1').value = p[3] || '';
+  g('pe-bin2').value = p[4] || '';
+  g('pe-bin3').value = p[5] || '';
+  g('pm-inline-edit').classList.add('show');
+  g('pe-mrp').focus();
+}
+
+function closePartEdit() {
+  editingPartNo = null;
+  g('pm-inline-edit').classList.remove('show');
+}
+
+async function savePartEdit() {
+  if (!editingPartNo) return;
+  const mrp  = parseFloat(g('pe-mrp').value) || 0;
+  const bin1 = g('pe-bin1').value.trim().toUpperCase();
+  const bin2 = g('pe-bin2').value.trim().toUpperCase();
+  const bin3 = g('pe-bin3').value.trim().toUpperCase();
+  try {
+    await sb('/rest/v1/part_overrides', {
+      method: 'POST',
+      headers: { ...H(), Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        part_no: editingPartNo, mrp, bin1, bin2, bin3,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+    // Update live PARTS_DATA
+    const idx = PARTS_DATA.findIndex(p => p[0] === editingPartNo);
+    if (idx >= 0) {
+      PARTS_DATA[idx][2] = mrp;
+      PARTS_DATA[idx][3] = bin1;
+      PARTS_DATA[idx][4] = bin2;
+      PARTS_DATA[idx][5] = bin3;
+    }
+    overriddenParts.add(editingPartNo);
+    buildSearchIndex();
+    toast(`✓ ${editingPartNo} updated`);
+    closePartEdit();
+    loadPartsTable();
+  } catch(e) { toast('Save error: ' + e.message); }
+}
+
+function toggleNewPartForm() {
+  const form = g('np-form');
+  const lbl  = g('np-toggle');
+  const open = form.style.display !== 'none';
+  form.style.display = open ? 'none' : 'block';
+  lbl.textContent    = open ? '▶ Expand' : '▼ Collapse';
+}
+
+async function addNewPart() {
+  const pn   = g('np-pn').value.trim().toUpperCase();
+  const desc = g('np-desc').value.trim();
+  const mrp  = parseFloat(g('np-mrp').value);
+  const hsn  = parseInt(g('np-hsn').value)  || 87141090;
+  const bin1 = g('np-bin1').value.trim().toUpperCase();
+  const bin2 = g('np-bin2').value.trim().toUpperCase();
+  const bin3 = g('np-bin3').value.trim().toUpperCase();
+  if (!pn || !desc || isNaN(mrp)) { toast('Fill Part No, Description and MRP'); return; }
+  if (PARTS_DATA.find(p => p[0] === pn)) { toast('Part already exists — use Edit'); return; }
+  try {
+    await sb('/rest/v1/part_overrides', {
+      method: 'POST',
+      headers: { ...H(), Prefer: 'return=minimal' },
+      body: JSON.stringify({ part_no: pn, description: desc, mrp, hsn, bin1, bin2, bin3, is_new: true }),
+    });
+    PARTS_DATA.push([pn, desc, mrp, bin1, bin2, bin3, hsn]);
+    overriddenParts.add(pn);
+    buildSearchIndex();
+    toast('✓ Part added — searchable immediately');
+    ['np-pn','np-desc','np-mrp','np-bin1','np-bin2','np-bin3'].forEach(id => g(id).value = '');
+    loadPartsTable();
+  } catch(e) { toast('Error: ' + e.message); }
+}
+
+// ══ BIN LABELS ════════════════════════════════════════════════
+let labelQueue = [];
+
+function lblSearchPart(q) {
+  if (!q || q.length < 2) { g('lbl-part-results').style.display='none'; return; }
+  const results = searchParts(q.toUpperCase()).slice(0, 10);
+  if (!results.length) { g('lbl-part-results').style.display='none'; return; }
+  g('lbl-part-results').style.display = 'block';
+  g('lbl-part-results').innerHTML = results.map(p =>
+    `<div onclick="lblSelectPart('${p.part_no.replace(/'/g,"\\'")}','${(p.bin1||'').replace(/'/g,"\\'")}')"
+      style="padding:8px 12px;cursor:pointer;font-size:12px;border-bottom:1px solid var(--border)"
+      onmouseover="this.style.background='rgba(245,200,0,.08)'"
+      onmouseout="this.style.background=''">
+      <span style="font-family:var(--font);color:var(--y);font-weight:700">${p.part_no}</span>
+      <span style="color:var(--muted);margin-left:8px">${p.description.slice(0,35)}</span>
+      ${p.bin1?`<span style="float:right;font-family:var(--font);font-size:11px;color:var(--y)">${p.bin1}</span>`:''}
+    </div>`
+  ).join('');
+}
+
+function lblSelectPart(pn, bin) {
+  g('lbl-pn').value  = pn;
+  g('lbl-bin').value = bin;
+  g('lbl-part-search').value = '';
+  g('lbl-part-results').style.display = 'none';
+  g('lbl-copies').focus();
+}
+
+function lblAddToQueue() {
+  const bin    = g('lbl-bin').value.trim().toUpperCase();
+  const partNo = g('lbl-pn').value.trim().toUpperCase();
+  const copies = parseInt(g('lbl-copies').value) || 1;
+  if (!bin) { toast('Enter bin code'); g('lbl-bin').focus(); return; }
+  for (let c = 0; c < copies; c++) labelQueue.push({ bin, partNo });
+  g('lbl-bin').value = ''; g('lbl-pn').value = '';
+  g('lbl-copies').value = '1'; g('lbl-bin').focus();
+  lblRenderQueue();
+  toast('✓ ' + copies + ' added — total: ' + labelQueue.length);
+}
+
+function lblRenderQueue() {
+  const n = labelQueue.length;
+  g('label-queue-count').textContent = n + ' in queue';
+  g('label-queue-card').style.display = n ? 'block' : 'none';
+  g('label-queue-list').innerHTML = labelQueue.map((l, i) => `
+    <div style="position:relative;display:inline-block">
+      <div class="label-preview">
+        <canvas id="lqr-${i}" style="width:60px;height:60px;flex-shrink:0"></canvas>
+        <div style="flex:1;overflow:hidden">
+          <div class="lbl-bin-name">${l.bin}</div>
+          ${l.partNo ? `<div class="lbl-part-no">${l.partNo}</div>` : ''}
+        </div>
+      </div>
+      <button onclick="labelQueue.splice(${i},1);lblRenderQueue()"
+        style="position:absolute;top:-6px;right:-6px;width:18px;height:18px;
+        border-radius:50%;background:var(--red);border:none;color:white;
+        cursor:pointer;font-size:10px;display:flex;align-items:center;justify-content:center">✕</button>
+    </div>`).join('');
+  setTimeout(() => {
+    labelQueue.forEach((l, i) => {
+      const canvas = g('lqr-' + i);
+      if (!canvas) return;
+      canvas.width = 60; canvas.height = 60;
+      const content = l.partNo ? l.bin + '|' + l.partNo : l.bin;
+      if (typeof QRCode !== 'undefined') {
+        try {
+          canvas.width = 60; canvas.height = 60;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, 60, 60);
+          const tempDiv = document.createElement('div');
+          new QRCode(tempDiv, {
+            text: content, width: 60, height: 60,
+            colorDark: '#000000', colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.M
+          });
+          setTimeout(function() {
+            const img = tempDiv.querySelector('img');
+            if (img && img.complete) { ctx.drawImage(img, 0, 0, 60, 60); }
+            else if (img) { img.onload = function() { ctx.drawImage(img, 0, 0, 60, 60); }; }
+          }, 100);
+        } catch(_) {}
+      }
+    });
+  }, 60);
+}
+
+function lblClearQueue() {
+  if (!confirm('Clear all ' + labelQueue.length + ' labels?')) return;
+  labelQueue = [];
+  lblRenderQueue();
+}
+
+function lblPrintAll() {
+  if (!labelQueue.length) { toast('Queue is empty'); return; }
+  const labelData = labelQueue.map(function(l, i) {
+    const c = g('lqr-' + i);
+    return { bin: l.bin, partNo: l.partNo, qr: c ? c.toDataURL('image/png') : '' };
+  });
+  const stickers = labelData.map(function(l) {
+    return '<div class="sticker">' +
+      '<img sr' + 'c="' + l.qr + '" width="56" height="56">' +
+      '<div class="st">' +
+        '<div class="sbin">' + l.bin + '</div>' +
+        (l.partNo ? '<div class="spn">' + l.partNo + '</div>' : '') +
+      '</div>' +
+    '</div>';
+  }).join('');
+  const html = '<!DOCTYPE html><html><head>' +
+    '<meta charset="UTF-8">' +
+    '<title>Bin Labels</title>' +
+    '<style>' +
+    '*{box-sizing:border-box;margin:0;padding:0}' +
+    'body{font-family:monospace;background:white;padding:6mm}' +
+    '.sheet{display:flex;flex-wrap:wrap;gap:2mm}' +
+    '.sticker{width:50mm;height:20mm;border:0.5px solid #000;' +
+      'display:flex;align-items:center;gap:2mm;' +
+      'padding:1mm 2mm;page-break-inside:avoid;overflow:hidden}' +
+    '.sticker img{width:15mm;height:15mm;flex-shrink:0}' +
+    '.st{flex:1;overflow:hidden}' +
+    '.sbin{font-size:11pt;font-weight:900;color:#000;' +
+      'line-height:1.2;letter-spacing:.5px}' +
+    '.spn{font-size:7pt;color:#222;word-break:break-all;' +
+      'line-height:1.3;margin-top:.5mm}' +
+    '@page{size:A4;margin:6mm}' +
+    '@media print{button{display:none!important}}' +
+    '</style></head><body>' +
+    '<button onclick="window.print()" ' +
+      'style="margin-bottom:8px;padding:6px 16px;' +
+      'background:#000;color:#F5C800;border:none;' +
+      'border-radius:4px;cursor:pointer;font-weight:bold;font-size:12px">' +
+      'Print ' + labelQueue.length + ' Labels' +
+    '</button>' +
+    '<div class="sheet">' + stickers + '</div>' +
+    '</body></html>';
+  const w = window.open('', '_blank');
+  w.document.write(html);
+  w.document.close();
+}
+
+// ══ BILL CLOSURE ══════════════════════════════════════════════
+
+async function loadClosure() {
+  try {
+    const pending = await sb(
+      '/rest/v1/pick_lists?select=id,pick_list_no,party_name,finalized_at,total_amount' +
+      '&status=eq.FINALIZED&marg_invoice_no=is.null&order=finalized_at.desc');
+    const closed = await sb(
+      '/rest/v1/pick_lists?select=id,pick_list_no,party_name,marg_invoice_no,closed_at,total_amount' +
+      '&marg_invoice_no=not.is.null&order=closed_at.desc&limit=50');
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const closedToday = (closed || []).filter(r => r.closed_at?.startsWith(todayStr)).length;
+    g('cls-pending').textContent       = (pending || []).length;
+    g('cls-closed-today').textContent  = closedToday;
+    g('cls-total-closed').textContent  = (closed || []).length;
+    g('closure-closed-count').textContent = (closed || []).length + ' bills';
+    g('closure-pending-body').innerHTML =
+      !(pending || []).length
+      ? '<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--green)">✓ All bills closed</td></tr>'
+      : (pending || []).map(pl => `
+        <tr>
+          <td class="mono-y" style="font-weight:700">${pl.pick_list_no}</td>
+          <td>${pl.party_name || '—'}</td>
+          <td class="mono">${fmtDate(pl.finalized_at)}</td>
+          <td style="text-align:right;font-family:var(--font)">${pl.total_amount ? '₹' + parseFloat(pl.total_amount).toLocaleString('en-IN') : '—'}</td>
+          <td>
+            <input id="inv-${pl.id}" placeholder="e.g. BI25P7890"
+              style="background:var(--bg);border:1px solid var(--border);border-radius:4px;
+              color:var(--txt);font-family:var(--font);font-size:13px;padding:6px 10px;
+              width:150px;outline:none;text-transform:uppercase"
+              oninput="this.value=this.value.toUpperCase()"
+              onkeydown="if(event.key==='Enter')closeBill('${pl.id}',this.value)">
+          </td>
+          <td>
+            <button class="btn" style="padding:5px 10px;font-size:11px;white-space:nowrap;min-width:unset"
+              onclick="closeBill('${pl.id}',g('inv-${pl.id}').value)">✓ Close</button>
+          </td>
+        </tr>`).join('');
+    g('closure-closed-body').innerHTML =
+      !(closed || []).length
+      ? '<tr><td colspan="6" style="text-align:center;padding:16px;color:var(--muted)">No closed bills yet</td></tr>'
+      : (closed || []).map(pl => `
+        <tr>
+          <td class="mono" style="color:var(--muted)">${pl.pick_list_no}</td>
+          <td>${pl.party_name || '—'}</td>
+          <td class="mono-y" style="font-weight:700">${pl.marg_invoice_no}</td>
+          <td class="mono">${fmtDate(pl.closed_at)}</td>
+          <td style="text-align:right;font-family:var(--font)">${pl.total_amount ? '₹' + parseFloat(pl.total_amount).toLocaleString('en-IN') : '—'}</td>
+          <td>
+            <button onclick="reopenBill('${pl.id}','${pl.pick_list_no}')"
+              style="background:none;border:1px solid var(--border);border-radius:3px;
+              color:var(--muted);cursor:pointer;font-size:10px;padding:2px 8px">Reopen</button>
+          </td>
+        </tr>`).join('');
+  } catch(e) { toast('Error: ' + e.message); }
+}
+
+async function closeBill(plId, invNo) {
+  invNo = (invNo || '').trim().toUpperCase();
+  if (!invNo) {
+    toast('Enter Marg invoice number');
+    const el = g('inv-' + plId); if (el) el.focus(); return;
+  }
+  try {
+    await sb('/rest/v1/pick_lists?id=eq.' + plId, {
+      method: 'PATCH',
+      headers: { ...H(), Prefer: 'return=minimal' },
+      body: JSON.stringify({ marg_invoice_no: invNo, closed_at: new Date().toISOString(), closed_by: desktopId }),
+    });
+    toast('✓ Closed — Marg: ' + invNo);
+    loadClosure();
+  } catch(e) { toast('Error: ' + e.message); }
+}
+
+async function reopenBill(plId, plNo) {
+  if (!confirm('Reopen ' + plNo + '?')) return;
+  try {
+    await sb('/rest/v1/pick_lists?id=eq.' + plId, {
+      method: 'PATCH',
+      headers: { ...H(), Prefer: 'return=minimal' },
+      body: JSON.stringify({ marg_invoice_no: null, closed_at: null, closed_by: null, status: 'FINALIZED' }),
+    });
+    toast('✓ Reopened'); loadClosure();
+  } catch(e) { toast('Error: ' + e.message); }
+}
+
+// ══ INIT SEARCH INDEX ════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(buildSearchIndex, 100);
+});
+</script>
+</body>
+</html>

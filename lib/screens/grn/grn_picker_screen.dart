@@ -2,6 +2,7 @@
 // IN flow: picker receives delivery boxes.
 // GRN created by biller. Picker taps a GRN → full data downloaded once →
 // all scanning runs against local Hive cache → results sync at end / on WiFi.
+// LOOKUP mode: scan any Hero QR → show part name, bin, stock, MRP instantly.
 
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -17,6 +18,10 @@ import '../../services/barcode_parser.dart';
 import '../../services/device_service.dart';
 import '../../services/local_cache_service.dart';
 import '../../services/sync_manager.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../services/feedback_service.dart';
+
+enum _GrnMode { lookup, shelfScan }
 
 class GrnPickerScreen extends ConsumerStatefulWidget {
   const GrnPickerScreen({super.key});
@@ -70,6 +75,25 @@ class _GrnPickerScreenState extends ConsumerState<GrnPickerScreen>
   String _wrongPartNo   = '';
   String _wrongPartName = '';
 
+  // ── LOOKUP mode state ─────────────────────────────────────
+  _GrnMode _mode = _GrnMode.shelfScan;
+  Map<String, dynamic>? _lookupData;
+  List<BinInfo>         _lookupBins    = [];
+  bool                  _lookupLoading = false;
+  double                _lookupMrp     = 0;
+
+  // ── SHELF SCAN mode state ─────────────────────────────────
+  bool                       _shelfScanned        = false;
+  String?                    _currentShelf;
+  Map<String, int>           _shelfCounts         = {};
+  Set<String>                _shelfUUIDs          = {};
+  List<Map<String, dynamic>> _grnLinesAtShelf     = [];
+  List<Map<String, dynamic>> _currentGrnLines     = [];
+  bool                       _showManualEntryField = false;
+  final TextEditingController _manualQtyCtrl      = TextEditingController();
+  bool                       _isProcessing        = false;
+  DateTime?                  _lastScan;
+
   @override
   void initState() {
     super.initState();
@@ -93,6 +117,7 @@ class _GrnPickerScreenState extends ConsumerState<GrnPickerScreen>
     _wedgeFocus.dispose();
     _wedgeTimer?.cancel();
     _camera?.dispose();
+    _manualQtyCtrl.dispose();
     super.dispose();
   }
 
@@ -150,6 +175,9 @@ class _GrnPickerScreenState extends ConsumerState<GrnPickerScreen>
     final rawLines = List<Map>.from(cached['lines'] as List);
     _lines = rawLines
         .map((m) => GrnLine.fromMap(Map<String, dynamic>.from(m)))
+        .toList();
+    _currentGrnLines = rawLines
+        .map((m) => Map<String, dynamic>.from(m))
         .toList();
 
     _binMap = {};
@@ -253,11 +281,48 @@ class _GrnPickerScreenState extends ConsumerState<GrnPickerScreen>
 
   // ── Scan router ───────────────────────────────────────────
   void _handleScan(String raw) {
+    if (_mode == _GrnMode.shelfScan && _activeGrn != null) {
+      _handleShelfScan(raw);
+      return;
+    }
+    if (_activeGrn == null && _mode == _GrnMode.lookup) {
+      final part = BarcodeParser.parsePartQr(raw);
+      if (part != null && part.isValid) _handleLookupScan(part);
+      return;
+    }
     final result = BarcodeParser.parseAuto(raw);
     if (result is ParsedBinBarcode) {
       _handleBinScan(result);
     } else if (result is ParsedPartBarcode) {
       _handlePartScan(result);
+    }
+  }
+
+  // ── Lookup scan (LOOKUP mode) ─────────────────────────────
+  Future<void> _handleLookupScan(ParsedPartBarcode part) async {
+    setState(() {
+      _lookupLoading = true;
+      _lookupData    = null;
+      _lookupBins    = [];
+      _lookupMrp     = part.mrp;
+    });
+    _doFlash(Colors.blue);
+    _vibrate();
+    try {
+      final results = await Future.wait([
+        DbService.lookupPart(part.partNo),
+        DbService.fetchBinsForPart(part.partNo),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _lookupData    = results[0] as Map<String, dynamic>?;
+        _lookupBins    = results[1] as List<BinInfo>;
+        _lookupLoading = false;
+        _lookupMrp     = part.mrp > 0 ? part.mrp
+            : (_lookupData?['mrp'] as num?)?.toDouble() ?? 0;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _lookupLoading = false);
     }
   }
 
@@ -513,6 +578,471 @@ class _GrnPickerScreenState extends ConsumerState<GrnPickerScreen>
     return '${mins ~/ 60}h';
   }
 
+  // ── SHELF SCAN handlers ───────────────────────────────────
+
+  Future<void> _handleShelfScan(String raw) async {
+    if (_isProcessing) return;
+    final now = DateTime.now();
+    if (_lastScan != null &&
+        now.difference(_lastScan!).inMilliseconds < 300) {
+      return;
+    }
+    _lastScan = now;
+    _isProcessing = true;
+    try {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return;
+
+      // If it parses as a valid Hero part QR, it's a part scan.
+      // Otherwise treat as a shelf/bin code.
+      final asPart = BarcodeParser.parsePartQr(trimmed);
+      final isPartScan = asPart != null && asPart.isValid;
+
+      if (!isPartScan) {
+        final shelfCode = BarcodeParser.parseBinQr(trimmed).binCode;
+        await _enterShelf(shelfCode);
+        return;
+      }
+
+      if (!_shelfScanned) {
+        FeedbackService.warning();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Scan the shelf QR first'),
+          backgroundColor: kWarning,
+          duration: Duration(seconds: 2)));
+        return;
+      }
+
+      final part = BarcodeParser.parsePartQr(trimmed);
+      if (part == null) {
+        FeedbackService.error();
+        return;
+      }
+
+      if (_shelfUUIDs.contains(part.uniqueSerial)) {
+        FeedbackService.duplicate();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${part.partNo} already scanned (UUID duplicate)'),
+          backgroundColor: kWarning,
+          duration: const Duration(seconds: 2)));
+        return;
+      }
+
+      // Check if part exists in parts_master
+      bool isUnknownPart = false;
+      try {
+        final existing = await Supabase.instance.client
+          .from('parts_master')
+          .select('part_no')
+          .eq('part_no', part.partNo)
+          .maybeSingle();
+
+        if (existing == null) {
+          // Part not in our database — auto-add to overrides
+          isUnknownPart = true;
+          await Supabase.instance.client
+            .from('part_overrides')
+            .upsert({
+              'part_no':     part.partNo,
+              'description': '',
+              'mrp':         part.mrp,
+              'bin1':        _currentShelf ?? '',
+              'is_new':      true,
+              'updated_at':  DateTime.now().toIso8601String(),
+            }, onConflict: 'part_no');
+        }
+      } catch (e) {
+        debugPrint('[GRN] Part lookup error: $e');
+      }
+
+      // If unknown part — show yellow banner but allow scan
+      if (isUnknownPart) {
+        FeedbackService.warning();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '⚠ NEW PART: ${part.partNo} — '
+                'added for review in Parts Master'),
+              backgroundColor: const Color(0xFFF97316),
+              duration: const Duration(seconds: 3)));
+        }
+        // Continue scanning — don't block
+        // Skip the location check for unknown parts
+        _shelfUUIDs.add(part.uniqueSerial);
+        final prev = _shelfCounts[part.partNo] ?? 0;
+        _shelfCounts[part.partNo] = prev + part.moq;
+        setState(() {});
+        DeviceService.incrementScanCount();
+        return;
+      }
+
+      // Location check
+      try {
+        final correctBins = await DbService.fetchBinsForPart(part.partNo);
+        if (correctBins.isNotEmpty) {
+          final binCodes = correctBins
+              .map((b) => ((b).qrCode).toUpperCase())
+              .toSet();
+          if (!binCodes.contains(_currentShelf!.toUpperCase())) {
+            FeedbackService.error();
+            final correctBin = (correctBins.first).qrCode;
+            if (context.mounted) _showWrongLocationBlock(part.partNo, correctBin);
+            return;
+          }
+        }
+      } catch (_) { /* offline — allow scan */ }
+
+      _shelfUUIDs.add(part.uniqueSerial);
+      final prev = _shelfCounts[part.partNo] ?? 0;
+      _shelfCounts[part.partNo] = prev + part.moq;
+      final expected = _getExpected(part.partNo);
+      final newCount = _shelfCounts[part.partNo]!;
+
+      if (newCount > expected && expected > 0) {
+        FeedbackService.warning();
+      } else {
+        FeedbackService.success();
+      }
+
+      if (newCount >= expected && expected > 0) {
+        final line = _grnLinesAtShelf.firstWhere(
+          (l) => l['part_no'] == part.partNo,
+          orElse: () => {});
+        if (line.isNotEmpty) {
+          final deviceLabel = await DeviceService.getDeviceLabel();
+          await DbService.insertGrnMovementIdempotent(
+            grnId:        _activeGrn!.id,
+            grnLineId:    line['id'] as String,
+            partNo:       part.partNo,
+            binQrCode:    _currentShelf,
+            qtyPlaced:    newCount.toDouble(),
+            uniqueSerial: part.uniqueSerial,
+            deviceLabel:  deviceLabel,
+          );
+        }
+      }
+
+      setState(() {});
+      DeviceService.incrementScanCount();
+    } catch (e) {
+      debugPrint('[GRN Shelf] $e');
+      FeedbackService.error();
+    } finally {
+      _isProcessing = false;
+    }
+  }
+
+  Future<void> _enterShelf(String shelfCode) async {
+    _currentShelf         = shelfCode;
+    _shelfScanned         = true;
+    _shelfCounts          = {};
+    _shelfUUIDs           = {};
+    _showManualEntryField = false;
+    _grnLinesAtShelf = _currentGrnLines.where((l) {
+      final b = ((l['bin_location'] as String?) ?? '').toUpperCase();
+      return b == shelfCode.toUpperCase();
+    }).toList();
+    FeedbackService.success();
+    setState(() {});
+  }
+
+  int _getExpected(String partNo) {
+    final line = _grnLinesAtShelf.firstWhere(
+      (l) => l['part_no'] == partNo,
+      orElse: () => {});
+    return (line['invoiced_qty'] as num?)?.toInt() ?? 0;
+  }
+
+  void _showWrongLocationBlock(String partNo, String correctBin) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black87,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(24),
+        child: Container(
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: kError.withValues(alpha: .12),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: kError, width: 3)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('❌', style: TextStyle(fontSize: 56)),
+            const SizedBox(height: 12),
+            const Text('WRONG LOCATION',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900,
+                color: kError, letterSpacing: 2)),
+            const SizedBox(height: 10),
+            Text(partNo, textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700,
+                color: Colors.white, fontFamily: 'monospace')),
+            const SizedBox(height: 6),
+            Text('does not go in ${_currentShelf ?? "—"}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 14, color: Colors.white60)),
+            const SizedBox(height: 16),
+            const Text('Correct location:',
+              style: TextStyle(fontSize: 13, color: Colors.white60)),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              decoration: BoxDecoration(
+                color: kYellow.withValues(alpha: .15),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: kYellow)),
+              child: Text(correctBin, style: const TextStyle(
+                fontSize: 36, fontWeight: FontWeight.w900,
+                color: kYellow, fontFamily: 'monospace'))),
+            const SizedBox(height: 24),
+            SizedBox(width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kYellow,
+                  minimumSize: const Size(double.infinity, 56)),
+                onPressed: () {
+                  Navigator.pop(context);
+                  setState(() { _shelfScanned = false; _currentShelf = null; });
+                },
+                child: const Text('GO TO CORRECT BIN',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800,
+                    color: Colors.black)))),
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity,
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: kMuted),
+                  minimumSize: const Size(double.infinity, 48)),
+                onPressed: () => Navigator.pop(context),
+                child: const Text('SKIP THIS PART',
+                  style: TextStyle(color: kMuted)))),
+          ]))));
+  }
+
+  // ── SHELF SCAN UI ─────────────────────────────────────────
+
+  Widget _buildShelfScanPhase1() => Center(child: Column(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      const Text('📦', style: TextStyle(fontSize: 64)),
+      const SizedBox(height: 16),
+      const Text('SCAN SHELF QR',
+        style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900,
+          color: Colors.white)),
+      const SizedBox(height: 8),
+      const Text('Point camera or HID scanner at a shelf QR code',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 14, color: kMuted)),
+      const SizedBox(height: 24),
+      SizedBox(
+        height: 160,
+        child: MobileScanner(
+          controller: _camera!,
+          onDetect: (capture) {
+            final raw = capture.barcodes.firstOrNull?.rawValue;
+            if (raw != null) _handleShelfScan(raw);
+          }),
+      ),
+    ]));
+
+  Widget _buildShelfScanPhase2() {
+    final allDone = _grnLinesAtShelf.isNotEmpty &&
+        _grnLinesAtShelf.every((l) =>
+          (_shelfCounts[(l['part_no'] as String?) ?? ''] ?? 0) >=
+          ((l['invoiced_qty'] as num?)?.toInt() ?? 0));
+
+    return Column(children: [
+      // Shelf header
+      Container(
+        color: kSurface,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('AT SHELF', style: TextStyle(
+              fontSize: 11, color: kMuted, letterSpacing: 1.5)),
+            Text(_currentShelf ?? '—', style: const TextStyle(
+              fontSize: 36, fontWeight: FontWeight.w900,
+              color: kYellow, fontFamily: 'monospace')),
+          ]),
+          const Spacer(),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(
+              '${_shelfCounts.values.fold(0, (a, b) => a + b)} scanned',
+              style: const TextStyle(fontSize: 18,
+                fontWeight: FontWeight.w700, color: Colors.white)),
+            Text('${_grnLinesAtShelf.length} lines here',
+              style: const TextStyle(fontSize: 13, color: kMuted)),
+          ]),
+        ])),
+
+      // Lines list or empty state
+      if (_grnLinesAtShelf.isEmpty)
+        const Expanded(child: Center(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('📦', style: TextStyle(fontSize: 48)),
+            SizedBox(height: 12),
+            Text('No GRN lines assigned\nto this shelf',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, color: kMuted)),
+            SizedBox(height: 8),
+            Text('You can still scan — parts will be recorded',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: kMuted)),
+          ])))
+      else
+        Expanded(child: ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: _grnLinesAtShelf.length,
+          itemBuilder: (_, i) {
+            final line = _grnLinesAtShelf[i];
+            final pn       = (line['part_no'] as String?) ?? '';
+            final expected = (line['invoiced_qty'] as num?)?.toInt() ?? 0;
+            final scanned  = _shelfCounts[pn] ?? 0;
+            final done     = scanned >= expected;
+            final over     = scanned > expected;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: done ? kSuccess.withValues(alpha: .08) : kCard,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: over ? kError : done ? kSuccess : kBorder,
+                  width: 1.5)),
+              child: Row(children: [
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Text(pn, style: TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w700,
+                        color: done ? kSuccess : kYellow,
+                        fontFamily: 'monospace')),
+                      const SizedBox(width: 8),
+                      if (done && !over)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: kSuccess.withValues(alpha: .15),
+                            borderRadius: BorderRadius.circular(10)),
+                          child: const Text('✓ DONE', style: TextStyle(
+                            fontSize: 10, fontWeight: FontWeight.w700,
+                            color: kSuccess))),
+                      if (over)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: kError.withValues(alpha: .15),
+                            borderRadius: BorderRadius.circular(10)),
+                          child: const Text('OVER QTY', style: TextStyle(
+                            fontSize: 10, fontWeight: FontWeight.w700,
+                            color: kError))),
+                    ]),
+                    const SizedBox(height: 3),
+                    Text(line['part_name'] as String? ?? '—',
+                      style: const TextStyle(
+                        fontSize: 12, color: Colors.white60)),
+                  ])),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text('$scanned', style: TextStyle(
+                    fontSize: 40, fontWeight: FontWeight.w900,
+                    color: over ? kError : done ? kSuccess : Colors.white,
+                    fontFamily: 'monospace')),
+                  Text('/ $expected needed',
+                    style: const TextStyle(fontSize: 12, color: kMuted)),
+                ]),
+              ]));
+          })),
+
+      // All done banner
+      if (allDone)
+        Container(
+          color: kSuccess.withValues(alpha: .15),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(children: [
+            const Text('✓ ALL LINES COMPLETE AT THIS SHELF',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
+                color: kSuccess)),
+            const Spacer(),
+            GestureDetector(
+              onTap: () => setState(() {
+                _shelfScanned = false; _currentShelf = null;
+                _shelfCounts  = {}; _shelfUUIDs = {};
+                _grnLinesAtShelf = [];
+              }),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: kSuccess,
+                  borderRadius: BorderRadius.circular(8)),
+                child: const Text('NEXT SHELF →',
+                  style: TextStyle(fontSize: 13,
+                    fontWeight: FontWeight.w800, color: Colors.black)))),
+          ])),
+
+      // Bottom action bar
+      Container(
+        padding: const EdgeInsets.all(16),
+        color: kSurface,
+        child: Column(children: [
+          if (_showManualEntryField) Row(children: [
+            Expanded(child: TextField(
+              controller: _manualQtyCtrl,
+              autofocus: true,
+              keyboardType: TextInputType.text,
+              style: const TextStyle(color: Colors.white,
+                fontFamily: 'monospace', fontSize: 16),
+              decoration: InputDecoration(
+                hintText: 'Part no or paste Hero QR',
+                hintStyle: const TextStyle(color: kMuted),
+                filled: true, fillColor: kCard,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12, vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: kBorder))),
+              onSubmitted: (val) {
+                _handleShelfScan(val.trim());
+                _manualQtyCtrl.clear();
+                setState(() => _showManualEntryField = false);
+              })),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size(60, 48)),
+              onPressed: () {
+                _handleShelfScan(_manualQtyCtrl.text.trim());
+                _manualQtyCtrl.clear();
+                setState(() => _showManualEntryField = false);
+              },
+              child: const Text('ADD')),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: _GhostBtn(
+              label: _showManualEntryField ? '✕ Cancel' : '⌨ Manual entry',
+              onTap: () => setState(() =>
+                _showManualEntryField = !_showManualEntryField))),
+            const SizedBox(width: 8),
+            Expanded(child: _GhostBtn(
+              label: '📦 Change shelf',
+              borderColor: kYellow,
+              onTap: () => setState(() {
+                _shelfScanned = false; _currentShelf = null;
+                _shelfCounts  = {}; _shelfUUIDs = {};
+                _grnLinesAtShelf = []; _showManualEntryField = false;
+              }))),
+          ]),
+        ])),
+    ]);
+  }
+
   // ── Build ─────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
@@ -598,6 +1128,40 @@ class _GrnPickerScreenState extends ConsumerState<GrnPickerScreen>
 
   // ── GRN list ──────────────────────────────────────────────
   Widget _buildGrnList() {
+    return Column(children: [
+      // Mode toggle
+      Container(
+        color: kDark,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(children: [
+          Expanded(child: _ModeTab(
+            label: 'LOOKUP',
+            icon: Icons.search_rounded,
+            active: _mode == _GrnMode.lookup,
+            onTap: () => setState(() {
+              _mode = _GrnMode.lookup;
+              _lookupData = null;
+              _lookupBins = [];
+            }),
+          )),
+          const SizedBox(width: 8),
+          Expanded(child: _ModeTab(
+            label: 'SHELF SCAN',
+            icon: Icons.qr_code_scanner_rounded,
+            active: _mode == _GrnMode.shelfScan,
+            onTap: () => setState(() => _mode = _GrnMode.shelfScan),
+          )),
+        ]),
+      ),
+
+      if (_mode == _GrnMode.lookup)
+        Expanded(child: _buildLookupMode())
+      else
+        Expanded(child: _buildShelfScanList()),
+    ]);
+  }
+
+  Widget _buildShelfScanList() {
     if (_grns.isEmpty) {
       return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Icon(Icons.local_shipping_outlined,
@@ -624,6 +1188,127 @@ class _GrnPickerScreenState extends ConsumerState<GrnPickerScreen>
         itemBuilder: (_, i) => _GrnCard(_grns[i],
             onTap: () => _openGrn(_grns[i])),
       ),
+    );
+  }
+
+  // ── LOOKUP mode UI ────────────────────────────────────────
+  Widget _buildLookupMode() {
+    return Column(children: [
+      // Camera
+      SizedBox(
+        height: 160,
+        child: MobileScanner(
+          controller: _camera!,
+          onDetect: (capture) {
+            final raw = capture.barcodes.firstOrNull?.rawValue;
+            if (raw != null) _handleScan(raw);
+          },
+        ),
+      ),
+
+      Expanded(
+        child: _lookupLoading
+            ? const Center(
+                child: CircularProgressIndicator(color: kYellow))
+            : _lookupData == null
+                ? const Center(
+                    child: Text('Scan a Hero QR to look up a part',
+                        style: TextStyle(color: Colors.black45, fontSize: 15)))
+                : _buildLookupResult(),
+      ),
+    ]);
+  }
+
+  Widget _buildLookupResult() {
+    final d        = _lookupData!;
+    final partNo   = d['part_no']     as String? ?? '';
+    final name     = (d['b_parts_name'] as String?
+                       ?? d['market_name'] as String? ?? '');
+    final stock    = (d['stock_qty']  as num?)?.toInt() ?? 0;
+    final mrp      = _lookupMrp > 0
+        ? _lookupMrp : (d['mrp'] as num?)?.toDouble() ?? 0;
+    final bin1     = d['bin1'] as String? ?? '';
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(children: [
+        // Part card
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.black12),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Text(partNo, style: const TextStyle(
+                fontSize: 15, fontFamily: 'monospace',
+                color: Colors.black54, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text(name.isNotEmpty ? name : '—',
+                style: const TextStyle(
+                    fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            Row(children: [
+              _StatChip(label: 'STOCK', value: '$stock pcs',
+                  color: stock > 0 ? kSuccess : kError),
+              const SizedBox(width: 8),
+              _StatChip(label: 'MRP',
+                  value: mrp > 0 ? '₹${mrp.toStringAsFixed(2)}' : '—',
+                  color: kDark),
+              if (bin1.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                _StatChip(label: 'BIN', value: bin1, color: Colors.indigo),
+              ],
+            ]),
+          ]),
+        ),
+
+        // Bin locations
+        if (_lookupBins.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const Align(alignment: Alignment.centerLeft,
+              child: Text('BIN LOCATIONS',
+                  style: TextStyle(fontSize: 11, color: Colors.black45,
+                      fontWeight: FontWeight.w700, letterSpacing: 1))),
+          const SizedBox(height: 6),
+          ..._lookupBins.map((b) => Container(
+            margin: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.black12),
+            ),
+            child: Row(children: [
+              const Icon(Icons.location_on_rounded,
+                  size: 18, color: Colors.indigo),
+              const SizedBox(width: 8),
+              Text(b.label,
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w900,
+                      letterSpacing: 0.5)),
+              const Spacer(),
+              if (b.primaryPartNo == partNo)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: kSuccess.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                        color: kSuccess.withValues(alpha: 0.4)),
+                  ),
+                  child: const Text('PRIMARY',
+                      style: TextStyle(fontSize: 10,
+                          fontWeight: FontWeight.w700, color: kSuccess)),
+                ),
+            ]),
+          )),
+        ],
+      ]),
     );
   }
 
@@ -933,6 +1618,61 @@ class _GrnCard extends StatelessWidget {
       ])),
       const Icon(Icons.qr_code_scanner_rounded, color: kYellow, size: 22),
     ]))),
+  );
+}
+
+class _ModeTab extends StatelessWidget {
+  final String       label;
+  final IconData     icon;
+  final bool         active;
+  final VoidCallback onTap;
+  const _ModeTab({required this.label, required this.icon,
+      required this.active, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(
+        color: active ? kYellow : Colors.white12,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(icon, size: 16,
+            color: active ? Colors.black : Colors.white54),
+        const SizedBox(width: 6),
+        Text(label, style: TextStyle(
+            fontSize: 12, fontWeight: FontWeight.w800,
+            color: active ? Colors.black : Colors.white54)),
+      ]),
+    ),
+  );
+}
+
+class _StatChip extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color  color;
+  const _StatChip({required this.label, required this.value,
+      required this.color});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: color.withValues(alpha: 0.3)),
+    ),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(label, style: TextStyle(fontSize: 9, color: color,
+          fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+      const SizedBox(height: 2),
+      Text(value, style: TextStyle(fontSize: 13,
+          fontWeight: FontWeight.w800, color: color)),
+    ]),
   );
 }
 
